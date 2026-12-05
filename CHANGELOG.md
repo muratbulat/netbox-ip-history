@@ -2,6 +2,149 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+- Fictional demonstration data (`tools/demo/demo_data.py`) and a screenshot gallery (`docs/screenshots.md`);
+  the README and the documentation under `docs/` were reorganised (installation, configuration, user guide,
+  recovery lookup, history import, permissions, historical data integrity, compatibility).
+- Unified search on the Timeline: one search box with *Timeline* and *Recovery lookup* modes, the
+  structured filters in a collapsed *Filters* panel (active filter count, *Reset filters* separate from
+  *Clear*), a one-line summary instead of the statistics cards and a compact Investigation card. The
+  event list uses the same search bar. Native NetBox components only; one small plugin script switches
+  the placeholder and the recovery date field (the page works without it).
+- Bidirectional recovery lookup: an IPv4 or IPv6 address lists every recorded owner per VRF (optionally
+  at a date and time, with the name the asset had then); a VM or device name, former name, host name,
+  FQDN, MAC address, serial or UUID lists the addresses the asset held. One results table with copy
+  buttons, inventory status, deletion evidence and evidence class (confirmed, observed, inferred,
+  ambiguous, unknown). Read-only API endpoint `recovery/`.
+- Free text search on the IP History event list and the events API (`q`): all words must match,
+  "quoted phrases", `-word` exclusions, exact / partial / CIDR address matching for IPv4 and IPv6,
+  `field:value` for an allowlist of recorded fields (`vrf:`, `tenant:`, `event:`, `source:`,
+  `user:`, ...) and `after:` / `before:` dates. Invalid queries show an error (HTTP 400 in the API).
+  It searches recorded values only, respects object permissions and does not depend on
+  `enable_global_search`. See README, *Free text search*.
+- Free text search on the Timeline (`q`, same syntax as the event list): searches every address
+  without requiring an IP, combined with the structured filters, paginated, with streamed CSV and
+  JSON exports. A search reports NetBox changelog entries not yet recorded as IP history (run
+  `import_ip_history --native`).
+- Turkish translation of the plugin interface.
+- VRF identity end to end: the IP address button and tab, the Timeline, Compare and the timeline and
+  compare API endpoints accept `vrf_id`, so VRFs that share a name are no longer mixed. An active VRF
+  scope is shown on the Timeline with a link to remove it. The `vrf` name parameter keeps working.
+- Timeline badges for events whose VRF name several NetBox VRFs share, and for undated events (the
+  source gave no change time); undated events no longer set the first/last seen dates.
+- Compare shows each source's latest event type and whether the address exists in NetBox now.
+- Schema for historical asset identity (migration 0015, additive and reversible): original
+  assigned-object and owner ids, cluster, evidence and name provenance, configured identifiers, the
+  other address of an address change, and new event types for address moves and inventory
+  observations; `HistoricalAsset` and repair audit tables. New setting `identity_custom_fields`.
+- Names as of the change time: NetBox changes recorded after the fact (backfill, `--native`, live
+  timeline entries not yet recorded) take device/VM, interface, cluster and MAC from the changelog as
+  of the change, so renamed or deleted assets keep their names. New events store the original
+  owner and interface ids, cluster, MAC, configured identifiers and name provenance.
+- Address edits A→B are recorded under both addresses (*Moved to another address* on A with the
+  previous owner, *Moved from another address* on B).
+- **IP History → Assets**: a durable record of NetBox devices and VMs (names over time, inventory
+  status history, cluster, site, serial, deletion time and user), captured live and backfilled with
+  `import_ip_history --assets`. Read-only.
+- Imports accept asset identity columns (`device_name`, `virtual_machine_name`, `owner_type`,
+  `cluster_name`, `owner_external_id`, `owner_id`); they are not part of duplicate detection. NetBox
+  changelog exports resolve owner names from the interface, device and VM changes in the same file.
+- Values read from the current inventory (live timeline entries, inventory observations, events
+  backfilled without change-log evidence, current details of assets that still exist) are shown only to
+  users who may view that device, VM, interface or cluster; they are not indexed for global search.
+  Asset *deleted by* requires `core.view_objectchange`. Sorting by such a column (API `?ordering=`, UI
+  column sort) orders by the value the user sees, so the order does not reveal a hidden value.
+- Inventory observations (`observe_ip_inventory`, optional system job via `observation_interval`):
+  an *Observed in inventory* event records the current state of addresses whose state differs from
+  their last recorded event, including changes NetBox never logged. Coverage indicators report
+  tracking, change-log retention, pending changes, undated events and observations per address.
+- `repair_ip_history`: explicit, reviewable and reversible repair of NetBox-recorded events from the
+  change log (read-only dry run with a hashed manifest, apply with audit trail and resume, rollback).
+  One apply or rollback runs at a time per database. See `docs/REPAIR.md`.
+- Ownership investigation: assignment periods per address (start and end with "at or before" markers,
+  end reason, confidence), owners with aliases, reuse count, point-in-time owner (one owner, all
+  candidates with evidence, unassigned or unknown, with the owner's name at that time), conflicts and
+  hints (a previous owner still present is a hint, never a conflict). Read-only API endpoints
+  `ownership/` and `asset-lookup/`, read-only `assets/`.
+- Investigation card on the Timeline (IP mode) and the IP History tab: current owner, owners, reuse,
+  conflicts and hints, periods, inventory existence, deletion evidence, data completeness, and a
+  point-in-time lookup. Recovery lookup on the Timeline (`?asset=`, optional `at=`): addresses an asset
+  held by old or current name or identifier, with copy buttons; it states that the plugin does not know
+  whether a backup exists.
+
+### Changed
+- CI tests the two latest stable NetBox releases (v4.7.6 and v4.7.5) with a fresh install, the upgrade
+  from 1.1.1 and the full test suite; workflow actions are pinned to commit SHAs.
+- The events `q` parameter now uses the free text syntax: `10.0.0.1/24` means the whole network,
+  and integer-encoded addresses are no longer recognized there (use the `ip_address` filter).
+- One compact search bar (shared by the event list and the Timeline) replaces the event list's
+  separate search card and quick search box; the syntax help is behind a help icon.
+- The timeline moved to `/plugins/ip-history/timeline/`; the plugin root redirects there (query
+  string kept), so existing links still work.
+- Recorded IP history is immutable: recording NetBox changes again (live signal, backfill on migrate,
+  `import_ip_history --native`) never replaces stored names, owners, interfaces, tenants, statuses or
+  timestamps, so renaming or deleting an asset no longer rewrites or erases its past events. This
+  replaces the 1.1.1 behaviour of refreshing recorded rows.
+- `import_ip_history --native` records only changelog entries not yet recorded, and `--dry-run`
+  reports that pending count.
+- NetBox events keep the asset name, the IP's DNS name and an OS hostname apart: `hostname` is no
+  longer filled from the DNS name, the owner is never a DNS name, and `device_name` /
+  `virtual_machine_name` are filled. `host:` / `hostname:` searches also match owner, device and VM
+  names.
+- An unassignment records the previous owner; an assignment change in the same save as a status
+  change is recorded as the ownership change (the new status is kept).
+- Moves between distinct assets with equal names are recorded as reassignments or owner changes, not
+  plain updates.
+
+### Upgrading
+- With `backfill_on_migrate` (default `True`), `migrate` records pending NetBox changes with names
+  resolved from the changelog as of each change. On instances with a large changelog this takes
+  longer than before; set it to `False` and run `import_ip_history --native` later if needed.
+- Supported NetBox versions are now 4.7.x only (`max_version = "4.7.99"`); NetBox 4.8 refuses to load
+  this release.
+- The fingerprint data migrations (0009, 0010) use a PostgreSQL temporary table. The database role
+  needs the `TEMPORARY` privilege, which PostgreSQL grants to `PUBLIC` by default; if it was revoked
+  the migration fails without applying anything.
+- After upgrading, run `python manage.py reindex netbox_ip_history` (with `enable_global_search` on) so the
+  search cache no longer holds current-inventory values of stored events.
+- After toggling `enable_global_search`, run `python manage.py reindex` so the search cache matches
+  the setting. Native NetBox search keeps working either way.
+- New migrations 0013 (fingerprint v4) and 0014 (VRF identity) run in that order. 0013 recomputes the
+  fingerprints of all imported events, including legacy NetBox-export sources, with bounded memory.
+  It removes only exact duplicates (same import job, identical stored content, no tags or journal
+  entries); every other colliding event is kept with a distinct fingerprint and the counts are logged.
+  0014 is non-atomic and batched; it links existing native events to a VRF only when the match is
+  unambiguous and never rewrites recorded text. Both are reversible.
+
+### Fixed
+- The *Timeline* menu item is no longer highlighted on every IP History page (NetBox highlights a
+  menu item whose URL occurs in the current URL, and the timeline lived at the plugin root).
+- Re-importing a file no longer creates duplicates after the source was renamed, and legacy
+  NetBox-export events no longer keep outdated fingerprints: fingerprints use the source's internal
+  id instead of its slug and also cover prefix length, source scope, tenant and site.
+- VRFs with the same name no longer share one IP history: native events record the VRF itself and its
+  RD; the IP History tab matches by VRF, then RD, then a unique exact name, and flags events whose
+  VRF name is ambiguous (`vrf_ambiguous` in the API). VRF filters match exactly instead of by
+  substring, and a `vrf_id` filter was added.
+- Recording a native change again (backfill, repeated capture) no longer overwrites the stored VRF,
+  VRF name or RD with the VRF's current values.
+- Overlapping imports into the same source no longer fail: they are serialized per source and the
+  overlap is counted as duplicates.
+- With `enable_global_search = False`, NetBox's own global search no longer fails with
+  `AttributeError` when the search cache still holds IP history rows (also rows written later by
+  workers still running with the old setting). Plugin results stay hidden and the stale rows are
+  purged; plugin search indexes are registered only when the setting is on.
+
+### Performance
+- Upgrade migrations 0009/0010 recompute fingerprints with bounded memory (about 20 MiB instead of
+  about 1.4 GiB for 200k events) and identical results.
+
+### CI
+- Test matrix adds NetBox 4.7.6 on Python 3.12, 3.13 and 3.14; PyPI publishing requires the NetBox
+  matrix to pass; release verification checks the exact package contents.
+
 ## [1.1.1] - 2026-11-11
 
 ### Upgrading
