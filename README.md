@@ -73,15 +73,14 @@ created by [`tools/demo/demo_data.py`](tools/demo/demo_data.py).
 
 ## Installation
 
-The latest release on PyPI is **1.1.1**. The features above that came after it (unified search,
-recovery lookup, asset records, history repair) are on `main` and listed under *Unreleased* in the
-[changelog](CHANGELOG.md).
+The current release is **1.2.0** ([release notes](CHANGELOG.md)). Upgrading from 1.1.1 runs new
+migrations; read the [upgrade notes](docs/installation.md#upgrading) first.
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install netbox-ip-history                        # release 1.1.1
-# or the current main branch:
-pip install "git+https://github.com/muratbulat/netbox-ip-history.git@main"
+pip install netbox-ip-history==1.2.0
+# or from GitHub:
+pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.2.0"
 ```
 
 Enable it in `configuration.py`, then migrate and restart:

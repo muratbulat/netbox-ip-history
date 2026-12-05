@@ -2,7 +2,7 @@
 
 from netbox.plugins import PluginConfig
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 
 
 class NetBoxIPHistoryConfig(PluginConfig):

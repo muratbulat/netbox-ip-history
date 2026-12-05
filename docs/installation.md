@@ -1,13 +1,6 @@
 # Installation
 
-The latest release on PyPI is **1.1.1**. Features added since then (the unified search, the
-bidirectional recovery lookup, asset records and the history repair command) are on the `main`
-branch and listed under *Unreleased* in the [changelog](../CHANGELOG.md); install from GitHub to use
-them before the next release:
-
-```shell
-pip install "git+https://github.com/muratbulat/netbox-ip-history.git@main"
-```
+The current release is **1.2.0**. Upgrading from 1.1.1 or earlier: read [Upgrading](#upgrading) first.
 
 Installing takes three steps: install the package into NetBox's virtual environment (from
 PyPI, GitHub or an offline copy), enable it in `configuration.py`, then migrate and restart.
@@ -24,7 +17,7 @@ echo netbox-ip-history >> /opt/netbox/local_requirements.txt
 ```
 
 Adding the plugin to `local_requirements.txt` makes NetBox's own `upgrade.sh` reinstall it
-whenever NetBox is upgraded. Pin a version (`netbox-ip-history==1.1.1`) if you want upgrades
+whenever NetBox is upgraded. Pin a version (`netbox-ip-history==1.2.0`) if you want upgrades
 to be deliberate.
 
 ### From GitHub
@@ -33,15 +26,15 @@ Install a release tag (or a branch such as `dev` to test unreleased changes):
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.1.1"
-echo "netbox-ip-history @ git+https://github.com/muratbulat/netbox-ip-history.git@v1.1.1" \
+pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.2.0"
+echo "netbox-ip-history @ git+https://github.com/muratbulat/netbox-ip-history.git@v1.2.0" \
     >> /opt/netbox/local_requirements.txt
 ```
 
 Or from a clone, for example to review the code first:
 
 ```shell
-git clone --branch v1.1.1 https://github.com/muratbulat/netbox-ip-history.git
+git clone --branch v1.2.0 https://github.com/muratbulat/netbox-ip-history.git
 source /opt/netbox/venv/bin/activate
 pip install ./netbox-ip-history
 ```
@@ -52,17 +45,17 @@ The plugin is a single pure-Python wheel with no dependencies of its own, so one
 enough. On a machine with internet access:
 
 ```shell
-pip download netbox-ip-history==1.1.1 --no-deps --only-binary=:all: -d netbox-ip-history-pkg
+pip download netbox-ip-history==1.2.0 --no-deps --only-binary=:all: -d netbox-ip-history-pkg
 sha256sum netbox-ip-history-pkg/*.whl   # optionally compare with the hash on pypi.org
 ```
 
-Copy `netbox_ip_history-1.1.1-py3-none-any.whl` to the NetBox host (e.g. into
+Copy `netbox_ip_history-1.2.0-py3-none-any.whl` to the NetBox host (e.g. into
 `/opt/netbox/plugins/`) and install it without contacting an index:
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install --no-index --no-deps /opt/netbox/plugins/netbox_ip_history-1.1.1-py3-none-any.whl
-echo /opt/netbox/plugins/netbox_ip_history-1.1.1-py3-none-any.whl >> /opt/netbox/local_requirements.txt
+pip install --no-index --no-deps /opt/netbox/plugins/netbox_ip_history-1.2.0-py3-none-any.whl
+echo /opt/netbox/plugins/netbox_ip_history-1.2.0-py3-none-any.whl >> /opt/netbox/local_requirements.txt
 ```
 
 Referencing the wheel file in `local_requirements.txt` lets `upgrade.sh` reinstall it without
@@ -125,6 +118,20 @@ later does not change the names stored with past events.
    python manage.py migrate
    sudo systemctl restart netbox netbox-rq
    ```
+
+### Upgrading from 1.1.1 to 1.2.0
+
+- Back up the database first. To roll back, restore that backup and reinstall 1.1.1; never migrate the
+  plugin to zero on an installation with history (that deletes its tables).
+- `migrate` applies migrations 0013 (fingerprint v4), 0014 (VRF identity of native events) and 0015 (asset
+  records and the history repair audit tables). They never rewrite recorded event content.
+  With `backfill_on_migrate` (default) it also records pending NetBox changes; on a large change log set it
+  to `False` and run `python manage.py import_ip_history --native` later.
+- After upgrading, run `python manage.py reindex netbox_ip_history` when `enable_global_search` is on.
+- 1.2.0 declares `max_version = "4.7.99"`: NetBox 4.8 will refuse to load it until a tested release.
+- The events `q` API parameter now uses the free-text syntax (see the [changelog](../CHANGELOG.md)).
+- Optional: `python manage.py import_ip_history --assets` records asset records for changes still in the
+  change log, and `observe_ip_inventory` records the current inventory as observations.
 
 Upgrading never runs a history repair or an inventory observation by itself. Installations that ran
 1.1.1 or earlier can review and repair older records separately: see [REPAIR.md](REPAIR.md).

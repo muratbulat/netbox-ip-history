@@ -2,7 +2,12 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-05
+
+Highlights: persistent asset history, an Investigation card, a bidirectional recovery lookup (IP address
+↔ asset, optionally at a point in time), a unified free-text search, inventory observations and a reviewed
+history repair for records written by 1.1.1 and earlier. Upgrading runs migrations 0013–0015; read
+*Upgrading* below and [docs/installation.md](docs/installation.md#upgrading).
 
 ### Added
 - Fictional demonstration data (`tools/demo/demo_data.py`) and a screenshot gallery (`docs/screenshots.md`);
@@ -75,8 +80,6 @@ All notable changes to this project are documented here.
   whether a backup exists.
 
 ### Changed
-- CI tests the two latest stable NetBox releases (v4.7.6 and v4.7.5) with a fresh install, the upgrade
-  from 1.1.1 and the full test suite; workflow actions are pinned to commit SHAs.
 - The events `q` parameter now uses the free text syntax: `10.0.0.1/24` means the whole network,
   and integer-encoded addresses are no longer recognized there (use the `ip_address` filter).
 - One compact search bar (shared by the event list and the Timeline) replaces the event list's
@@ -141,9 +144,31 @@ All notable changes to this project are documented here.
 - Upgrade migrations 0009/0010 recompute fingerprints with bounded memory (about 20 MiB instead of
   about 1.4 GiB for 200k events) and identical results.
 
+### Security
+- Values that only reflect the current inventory are redacted for users who may not view the related
+  device, VM, interface or cluster, are not written to the global search cache, and sorting by a redacted
+  column orders by the value the user sees.
+- The recovery lookup and the Investigation never show, match or count events, assets or VRFs the user may
+  not view; a hidden VRF behaves exactly like one that does not exist.
+- The API can read, tag and delete events but never change their recorded content; asset records are
+  read-only.
+
 ### CI
-- Test matrix adds NetBox 4.7.6 on Python 3.12, 3.13 and 3.14; PyPI publishing requires the NetBox
-  matrix to pass; release verification checks the exact package contents.
+- CI tests the two latest stable NetBox releases (v4.7.6 on Python 3.14 and v4.7.5 on Python 3.12) with
+  a fresh install, the upgrade from 1.1.1, migration checks and the full test suite. PyPI publishing
+  requires both to pass; release verification checks the exact package contents (including static files).
+  Workflow actions are pinned to commit SHAs; runs of superseded commits are cancelled.
+
+### Known limitations
+- Results are only as complete as the recorded history: changes NetBox never logged (for example from
+  `nbshell`) appear only through inventory observations, stamped with the observation time.
+- Imported records that name a VRF only by name are listed separately from the NetBox VRF of the same
+  name in the recovery lookup's VRF links.
+- NetBox export templates render model fields directly and do not apply the plugin's redaction; grant
+  them only to users who may view the related inventory.
+- Only NetBox v4.7.5 and v4.7.6 are tested in CI; other 4.7.x releases are inside the declared range but
+  untested. NetBox 4.8 is not supported yet.
+- The plugin does not contact hypervisors or backup systems and does not verify that a backup exists.
 
 ## [1.1.1] - 2026-11-11
 
