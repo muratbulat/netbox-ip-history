@@ -2,9 +2,15 @@ name: Security
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
   schedule:
     - cron: "17 3 1 * *"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,12 +19,25 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # The plugin declares no runtime dependencies (it runs on NetBox's own), so auditing the
+      # project itself would check an empty list. Audit what actually runs in production instead:
+      # the exact versions pinned by the newest tested NetBox tag. Advisories there are upstream
+      # NetBox's to fix, so the step reports but does not block (continue-on-error).
       - run: python -m pip install --upgrade pip pip-audit
-      - run: python -m pip_audit --strict .
+      - name: Audit NetBox's pinned requirements (tested tag)
+        continue-on-error: true
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/netbox-community/netbox/v4.7.6/requirements.txt -o "$RUNNER_TEMP/netbox-requirements.txt"
+          python -m pip_audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/netbox-requirements.txt" || {
+            echo "::warning title=NetBox pinned requirements audit::pip-audit reported findings or could not complete for NetBox v4.7.6; see the step log."
+            exit 1
+          }
       - name: Scan for known credential patterns (whole repo)
         run: |
           # Scans the entire tracked tree, not a hand-picked path list — a
@@ -31,12 +50,15 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml

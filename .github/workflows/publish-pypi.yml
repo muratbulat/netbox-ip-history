@@ -30,7 +30,7 @@ jobs:
           --health-cmd="redis-cli ping"
           --health-interval=10s --health-timeout=5s --health-retries=5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Releases must be cut from main
@@ -40,7 +40,7 @@ jobs:
             echo "::error::Release tag $GITHUB_REF_NAME is not on main; refusing to publish."
             exit 1
           }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - run: python -m pip install --upgrade pip build twine
@@ -53,7 +53,7 @@ jobs:
       - run: python tools/verify_release.py package dist/*.whl dist/*.tar.gz
       - name: Test the built wheel inside NetBox
         run: |
-          git clone --depth 1 --branch v4.7.3 https://github.com/netbox-community/netbox.git /tmp/netbox
+          git clone --depth 1 --branch v4.7.6 https://github.com/netbox-community/netbox.git /tmp/netbox
           python -m pip install -r /tmp/netbox/requirements.txt
           python -m pip install dist/*.whl
           cat > /tmp/netbox/netbox/netbox/configuration.py <<'EOF'
@@ -72,13 +72,20 @@ jobs:
           python manage.py migrate --noinput
           python manage.py makemigrations netbox_ip_history --check --dry-run
           DJANGO_SETTINGS_MODULE=netbox.settings PYTHONPATH=. python "$GITHUB_WORKSPACE/tools/run_tests.py" "$GITHUB_WORKSPACE/tests"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
           path: dist/*
 
+  # The full NetBox/Python compatibility matrix must pass before anything is published.
+  # Both matrix lanes must pass.
+  matrix:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/netbox-matrix.yml
+
   publish:
-    needs: verify
+    needs: [verify, matrix]
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
     environment:
@@ -87,8 +94,8 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
           path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

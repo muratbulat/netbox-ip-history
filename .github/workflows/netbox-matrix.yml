@@ -2,9 +2,15 @@ name: NetBox compatibility
 
 on:
   push:
+    branches: [main]
   pull_request:
-  schedule:
-    - cron: "23 4 * * 1"
+  workflow_dispatch:
+  # Called by publish-pypi.yml so a release cannot be published unless this matrix passed.
+  workflow_call: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,15 +19,16 @@ jobs:
   integration:
     name: NetBox ${{ matrix.netbox }} / Python ${{ matrix.python }}
     runs-on: ubuntu-latest
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { netbox: v4.7.0, python: "3.12", experimental: false }
-          - { netbox: v4.7.3, python: "3.14", experimental: false }
-          # Early warning for the next NetBox release; never blocks a merge.
-          - { netbox: main, python: "3.14", experimental: true }
+          # The two latest stable NetBox releases (declared range: 4.7.0-4.7.99). Update both
+          # together with docs/compatibility.md when a new stable tag appears.
+          - { netbox: v4.7.6, python: "3.14" }
+          - { netbox: v4.7.5, python: "3.12" }
+    env:
+      PGPASSWORD: netbox
     services:
       postgres:
         image: postgres:17
@@ -40,35 +47,48 @@ jobs:
           --health-cmd="redis-cli ping"
           --health-interval=10s --health-timeout=5s --health-retries=5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - name: Build the plugin wheel
         run: |
           python -m pip install --upgrade pip build
           python -m build --wheel
-      - name: Install NetBox and the built wheel (not the source tree)
+      - name: Install NetBox and the released v1.1.1 (upgrade baseline)
         run: |
           git clone --depth 1 --branch "${{ matrix.netbox }}" https://github.com/netbox-community/netbox.git /tmp/netbox
           python -m pip install -r /tmp/netbox/requirements.txt coverage
-          python -m pip install dist/*.whl
-          cd /tmp && python -c "import importlib.util as u; o = u.find_spec('netbox_ip_history').origin; assert 'site-packages' in o, o"
+          python -m pip install "git+https://github.com/${{ github.repository }}@v1.1.1"
       - name: Configure NetBox
         working-directory: /tmp/netbox/netbox/netbox
         run: |
           cat > configuration.py <<'EOF'
+          import os
           ALLOWED_HOSTS = ["*"]
           SECRET_KEY = "ci-only-secret-key-for-tests-only-and-never-for-production-use-1234567890"
           API_TOKEN_PEPPERS = {1: "ci-only-api-token-pepper-for-tests-only-and-never-for-production-0123456789"}
-          DATABASE = {"NAME": "netbox", "USER": "netbox", "PASSWORD": "netbox", "HOST": "127.0.0.1", "PORT": "5432"}
+          DATABASE = {"NAME": os.environ.get("NB_DB", "netbox"), "USER": "netbox", "PASSWORD": "netbox", "HOST": "127.0.0.1", "PORT": "5432"}
           REDIS = {
               "tasks": {"HOST": "127.0.0.1", "PORT": 6379, "DATABASE": 0, "SSL": False},
               "caching": {"HOST": "127.0.0.1", "PORT": 6379, "DATABASE": 1, "SSL": False},
           }
           PLUGINS = ["netbox_ip_history"]
           EOF
-      - name: Check, migrate, and verify no migration drift
+      - name: Upgrade path (migrate with v1.1.1, then with the new wheel)
+        working-directory: /tmp/netbox/netbox
+        env:
+          NB_DB: netbox_upgrade
+        run: |
+          psql -h 127.0.0.1 -U netbox -d netbox -c "CREATE DATABASE netbox_upgrade"
+          python manage.py migrate --noinput
+          python -m pip install --force-reinstall --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
+          (cd /tmp && python -c "import importlib.util as u; o = u.find_spec('netbox_ip_history').origin; assert 'site-packages' in o, o")
+          python manage.py migrate --noinput
+          python manage.py migrate --check
+      - name: Check, fresh migrate, and verify no migration drift
         working-directory: /tmp/netbox/netbox
         run: |
           python manage.py check
