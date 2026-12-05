@@ -12,7 +12,7 @@ release requirement was violated:
 
   verify_release.py package <path-to-wheel-or-sdist> [...]
       Each archive is compared with `git ls-files`: the wheel must contain exactly the
-      tracked package files (modules, every migration, templates, locale) plus dist-info
+      tracked package files (modules, every migration, templates, static files, locale) plus dist-info
       metadata and the licence; the sdist must contain every tracked package and test file
       plus README, CHANGELOG, LICENSE, MANIFEST.in, pyproject.toml and PKG-INFO. Tracked
       package files without a packaging rule (e.g. a new static/ directory) fail the check.
@@ -115,7 +115,9 @@ def expected_wheel_files() -> tuple[set[str], list[str]]:
     """Exact set of package files the wheel must contain, plus tracked files with no packaging rule."""
     expected, unclassified = set(), []
     for name in _git_tracked(PACKAGE + "/"):
-        (expected.add if name.endswith(_PACKAGE_SUFFIXES) else unclassified.append)(name)
+        # pyproject.toml packages everything under static/ ("static/**/*").
+        packaged = name.endswith(_PACKAGE_SUFFIXES) or name.startswith(f"{PACKAGE}/static/")
+        (expected.add if packaged else unclassified.append)(name)
     return expected, unclassified
 
 
