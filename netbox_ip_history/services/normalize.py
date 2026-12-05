@@ -14,6 +14,7 @@ __all__ = (
     "fingerprint",
     "normalize_event_type",
     "normalize_ip",
+    "normalize_owner_type",
     "normalize_prefix_length",
     "normalize_timestamp",
     "normalize_vrf",
@@ -167,6 +168,23 @@ def normalize_timestamp(
     return result.astimezone(timezone.get_current_timezone())
 
 
+_OWNER_TYPES = {
+    "device": "device",
+    "dcim.device": "device",
+    "vm": "virtualmachine",
+    "virtualmachine": "virtualmachine",
+    "virtual_machine": "virtualmachine",
+    "virtualization.virtualmachine": "virtualmachine",
+}
+
+
+def normalize_owner_type(value: Any) -> str:
+    """"device" / "virtualmachine" for the usual spellings of those asset types, else the text as given."""
+    text = _clean(value)
+    key = text.lower().replace(" ", "_").replace("-", "_")
+    return _OWNER_TYPES.get(key, text)
+
+
 def normalize_event_type(value: Any) -> str:
     text = _clean(value).lower().replace(" ", "_")
     if not text:
@@ -177,9 +195,11 @@ def normalize_event_type(value: Any) -> str:
 
 #: Bump whenever the fingerprint inputs change, and add a data migration that recomputes the
 #: fingerprints of imported events with a frozen copy of the new algorithm.
-FINGERPRINT_VERSION = 3
+FINGERPRINT_VERSION = 4
 
 #: Event fields identifying an imported record, in hashing order.
+#: v4 appended prefix_length, source_scope_identifier (e.g. the Infoblox DNS view or a GestioIP
+#: network), tenant_name and site: records differing only in those are distinct assignments.
 FINGERPRINT_FIELDS = (
     "source_record_id",
     "ip_address",
@@ -194,6 +214,10 @@ FINGERPRINT_FIELDS = (
     "vrf_rd",
     "status",
     "description",
+    "prefix_length",
+    "source_scope_identifier",
+    "tenant_name",
+    "site",
 )
 
 
@@ -205,17 +229,21 @@ def _fingerprint_value(value: Any) -> str:
     return str(value)
 
 
-def fingerprint(source: str, record: dict[str, Any]) -> str:
+def fingerprint(source_pk: int, record: dict[str, Any]) -> str:
     """
     Stable identity of an imported record; equal fingerprints within a source are duplicates.
 
-    Undated records (no change time in the source) are identified without their timestamp,
-    which is only the import time, so re-importing the same snapshot matches what it created.
+    Keyed by the source's primary key, which never changes, so renaming a source's slug or name
+    keeps re-imports idempotent. Undated records (no change time in the source) are identified
+    without their timestamp, which is only the import time, so re-importing the same snapshot
+    matches what it created.
     """
+    if source_pk is None or isinstance(source_pk, bool) or not str(source_pk).isdigit():
+        raise ValueError("fingerprint() needs the primary key of a saved ImportSource")
     undated = bool(record.get("undated"))
     values = (
         f"v{FINGERPRINT_VERSION}",
-        source,
+        str(int(source_pk)),
         *("" if undated and f == "timestamp" else _fingerprint_value(record.get(f)) for f in FINGERPRINT_FIELDS),
     )
     return hashlib.sha256("\x1f".join(values).encode("utf-8")).hexdigest()

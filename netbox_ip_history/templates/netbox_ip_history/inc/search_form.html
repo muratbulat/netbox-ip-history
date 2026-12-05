@@ -1,0 +1,132 @@
+{% load i18n %}
+{% comment %}
+Shared IP History search form (Events list and Timeline). Submits the free text query as `q`
+(services/query.py) and keeps every other parameter; Clear drops only the query.
+Context: search_query, search_preserved_params, search_clear_url, pending_native(_capped).
+{% endcomment %}
+<form method="get" action="{{ request.path }}" role="search" class="mb-3 d-print-none" id="ip-history-search"
+      data-placeholder-timeline="{% trans "Search IP, hostname, MAC, VRF, tenant..." %}"
+      data-placeholder-recovery="{% trans "IP address, VM name, device name, UUID, serial..." %}">
+  {% for name, value in search_preserved_params %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}" />
+  {% endfor %}
+  <div class="input-group flex-wrap flex-md-nowrap">
+    {% if search_modes %}
+      <div class="btn-group" role="group" aria-label="{% trans "Search mode" %}" id="ip-history-modes">
+        <input type="radio" class="btn-check" name="mode" id="ip-history-mode-timeline" value="timeline" autocomplete="off"{% if search_mode != "recovery" %} checked{% endif %} />
+        <label class="btn btn-outline-secondary" for="ip-history-mode-timeline">{% trans "Timeline" %}</label>
+        <input type="radio" class="btn-check" name="mode" id="ip-history-mode-recovery" value="recovery" autocomplete="off"{% if search_mode == "recovery" %} checked{% endif %} />
+        <label class="btn btn-outline-secondary" for="ip-history-mode-recovery">{% trans "Recovery lookup" %}</label>
+      </div>
+    {% endif %}
+    <input type="search" name="q" id="ip-history-q" class="form-control" value="{{ search_query }}"
+           maxlength="512" autocomplete="off" aria-label="{% trans "Search" %}"
+           placeholder="{% if search_mode == "recovery" %}{% trans "IP address, VM name, device name, UUID, serial..." %}{% else %}{% trans "Search IP, hostname, MAC, VRF, tenant..." %}{% endif %}" />
+    {% if search_modes %}
+      <input type="datetime-local" name="at" id="ip-history-at" value="{{ search_at_form.at.value|default:'' }}"
+             class="form-control flex-grow-0 w-auto{% if search_mode != "recovery" %} d-none{% endif %}"
+             {% if search_mode != "recovery" %}disabled {% endif %}
+             aria-label="{% trans "Date and time (optional)" %}"
+             title="{% trans "Date and time (optional), interpreted in your time zone" %}" />
+    {% endif %}
+    <button type="button" class="btn btn-outline-secondary" id="ip-history-search-help-toggle"
+            data-bs-toggle="collapse" data-bs-target="#search-syntax-help" aria-expanded="false"
+            aria-controls="search-syntax-help" title="{% trans "Search syntax" %}">
+      <i class="mdi mdi-help-circle-outline" aria-hidden="true"></i>
+      <span class="visually-hidden">{% trans "Search syntax" %}</span>
+    </button>
+    <button type="submit" class="btn btn-primary">
+      <i class="mdi mdi-magnify" aria-hidden="true"></i> {% trans "Search" %}
+    </button>
+    <a href="{{ search_clear_url }}" class="btn btn-outline-secondary d-inline-flex align-items-center" id="ip-history-clear">
+      <i class="mdi mdi-close" aria-hidden="true"></i> {% trans "Clear" %}
+    </a>
+    {% if search_filters_template %}
+      <button type="button" class="btn btn-outline-secondary{% if search_mode == "recovery" %} d-none{% endif %}" id="ip-history-filters-toggle"
+              data-bs-toggle="collapse" data-bs-target="#timeline-filters"
+              aria-expanded="{% if filters_expanded %}true{% else %}false{% endif %}" aria-controls="timeline-filters">
+        <i class="mdi mdi-filter-variant" aria-hidden="true"></i> {% trans "Filters" %}
+        {% if filter_count %}<span class="badge text-bg-primary" id="ip-history-filter-count">{{ filter_count }}</span>{% endif %}
+      </button>
+    {% endif %}
+  </div>
+  {% if search_at_form.at.errors %}
+    {% for error in search_at_form.at.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+  {% endif %}
+  <div class="collapse" id="search-syntax-help">
+    <div class="card mt-2 mb-0">
+      <table class="table table-sm attr-table mb-0{% if search_mode == "recovery" %} d-none{% endif %}" id="search-help-timeline">
+        <tr>
+          <th scope="row"><code>web core</code></th>
+          <td>{% trans "All words must match (any text field)." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>"core switch"</code></th>
+          <td>{% trans "Exact phrase." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>-lab</code></th>
+          <td>{% trans "Exclude matches (also works with phrases and fields)." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>192.0.2.10</code> <code>192.0.2</code> <code>2001:db8::/32</code></th>
+          <td>{% trans "Exact address, address prefix, or addresses inside a network." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>host:web vrf:prod</code></th>
+          <td>
+            {% trans "Search one field:" %}
+            <code>ip vrf rd tenant site location role host dns mac owner device vm interface status desc user event source scope</code>.
+            {% trans "Use vrf:global for addresses outside any VRF." %}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row"><code>after:2026-01-01 before:2026-02-01</code></th>
+          <td>{% trans "Date range (YYYY-MM-DD or ISO 8601). After is inclusive, before is exclusive; times without an offset use the NetBox time zone." %}</td>
+        </tr>
+      </table>
+      {% if search_modes %}
+        <table class="table table-sm attr-table mb-0{% if search_mode != "recovery" %} d-none{% endif %}" id="search-help-recovery">
+          <tr>
+            <th scope="row"><code>192.0.2.10</code> <code>2001:db8::10</code></th>
+            <td>{% trans "An IP address: the assets that held it, with the evidence for each." %}</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>web-01</code></th>
+            <td>{% trans "A VM or device name, current or former: the addresses it held." %}</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>4c3d2b1a-0000-4000-8000-0000000000c1</code></th>
+            <td>{% trans "A UUID, serial number, MAC address or other recorded identifier." %}</td>
+          </tr>
+          <tr>
+            <th scope="row">{% trans "Date and time" %}</th>
+            <td>{% trans "Optional. Shows which assets held the address at that time, in your time zone. Without it, the whole recorded history is listed." %}</td>
+          </tr>
+          <tr>
+            <th scope="row"><i class="mdi mdi-information-outline" aria-hidden="true"></i></th>
+            <td>{% trans "This shows recorded history only. The plugin does not know whether a backup of these assets exists." %}</td>
+          </tr>
+        </table>
+      {% endif %}
+    </div>
+  </div>
+  {% if search_filters_template %}{% include search_filters_template %}{% endif %}
+  {% if pending_native %}
+    <div class="alert alert-warning mt-2 mb-0 py-2" role="status" id="ip-history-pending-native">
+      <i class="mdi mdi-alert-outline" aria-hidden="true"></i>
+      {% if pending_native_capped %}
+        {% blocktrans trimmed with count=pending_native|add:"-1" %}
+          More than {{ count }} NetBox changelog entries are not yet recorded as IP history and are not searched.
+        {% endblocktrans %}
+      {% else %}
+        {% blocktrans trimmed count counter=pending_native %}
+          {{ counter }} NetBox changelog entry is not yet recorded as IP history and is not searched.
+        {% plural %}
+          {{ counter }} NetBox changelog entries are not yet recorded as IP history and are not searched.
+        {% endblocktrans %}
+      {% endif %}
+      {% trans "Record them with" %} <code>manage.py import_ip_history --native</code>.
+    </div>
+  {% endif %}
+</form>

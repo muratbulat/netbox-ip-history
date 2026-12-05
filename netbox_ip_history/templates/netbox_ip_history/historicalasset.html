@@ -1,0 +1,4 @@
+{% extends "generic/object.html" %}
+{# NetBox's generic tabs (changelog, journal) extend this template too, without redaction: only the detail #}
+{# view sets asset_title, from the redacted record (OPS-D14). Everywhere else the neutral str() is shown.  #}
+{% block title %}{% if asset_title %}{{ asset_title }}{% else %}{{ object }}{% endif %}{% endblock %}

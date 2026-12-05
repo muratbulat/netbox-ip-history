@@ -1,8 +1,9 @@
 from datetime import UTC, datetime
 
 from django.db import connection
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from ipam.models import IPAddress
 
 from netbox_ip_history.choices import EventTypeChoices as E
 from netbox_ip_history.models import HistoricalIPEvent, ImportJob
@@ -19,7 +20,9 @@ from netbox_ip_history.services.timeline import (
 )
 
 from .helpers import ip_change, make_device, make_interface, make_source, make_vm_interface
+from .qa_helpers import plugin_config, tracked
 
+TRACKING_OFF = override_settings(PLUGINS_CONFIG=plugin_config(enable_native_event_tracking=False))
 DEVICE_PAYLOAD = {"assigned_object": {"name": "eth0", "device": {"name": "device-01"}}}
 VM_PAYLOAD = {"assigned_object": {"name": "eth0", "virtual_machine": {"name": "vm-01"}}}
 
@@ -52,9 +55,19 @@ class ClassificationTests(SimpleTestCase):
         self.assertEqual(self.classify({"hostname": "a"}, {"hostname": "b"}), E.REASSIGNED)
         self.assertEqual(self.classify({"description": "a"}, {"description": "b"}), E.UPDATED)
 
-    def test_status_change_has_priority(self):
-        result = self.classify(DEVICE_PAYLOAD, VM_PAYLOAD, pre_status="active", post_status="deprecated")
-        self.assertEqual(result, E.STATUS_CHANGED)
+    def test_ownership_transitions_outrank_status_change(self):
+        # Wave 1 review S1: an ownership transition in the same save keeps its owner semantics.
+        status = {"pre_status": "active", "post_status": "deprecated"}
+        self.assertEqual(self.classify(DEVICE_PAYLOAD, VM_PAYLOAD, **status), E.OWNER_CHANGED)
+        self.assertEqual(self.classify(DEVICE_PAYLOAD, {}, **status), E.UNASSIGNED)
+
+    def test_status_change_has_priority_over_attribute_changes(self):
+        other_iface = {"assigned_object": {"name": "eth1", "device": {"name": "device-01"}}}
+        status = {"pre_status": "active", "post_status": "deprecated"}
+        self.assertEqual(self.classify(DEVICE_PAYLOAD, other_iface, **status), E.STATUS_CHANGED)
+        self.assertEqual(
+            self.classify({"dns_name": "a.example.com"}, {"dns_name": "b.example.com"}, **status), E.STATUS_CHANGED
+        )
 
     def test_details_from_string_and_nested_payloads(self):
         self.assertEqual(change_details({"assigned_object": "device-01 > eth0"})["host_name"], "device-01")
@@ -107,23 +120,15 @@ class ObjectLookupTests(TestCase):
         self.assertEqual(change_details(payload, ObjectLookup([payload]))["host_name"], "device-01.example.com")
 
     def test_deleted_interface_falls_back_to_its_changelog(self):
+        # Realistic NetBox 4.7 changelog: the interface's object_repr is its bare name ("eth7"); the
+        # device is known only by id from the interface's pre-change data.
         iface = make_interface(make_device("device-01"), "eth7")
-        from core.models import ObjectChange
-        from django.contrib.contenttypes.models import ContentType
-
-        ObjectChange.objects.create(
-            changed_object_type=ContentType.objects.get_for_model(iface),
-            changed_object_id=iface.pk,
-            action="delete",
-            object_repr="device-01 > eth7",
-            user_name="admin",
-            request_id="00000000-0000-0000-0000-000000000001",
-        )
-        pk = iface.pk
-        iface.delete()
-        payload = {"assigned_object_id": pk, "assigned_object_type": "dcim.interface"}
-        details = change_details(payload, ObjectLookup([payload]))
-        self.assertEqual((details["host_name"], details["interface_name"]), ("device-01", "eth7"))
+        with TRACKING_OFF:
+            tracked(lambda: IPAddress.objects.create(address="192.0.2.20/24", assigned_object=iface))
+            tracked(iface.delete)  # the IP is deleted with its interface; NetBox logs both
+        entries = sorted(native_events("192.0.2.20"), key=lambda entry: entry["timestamp"])
+        self.assertEqual([e["event_type"] for e in entries], [E.CREATED, E.DELETED])
+        self.assertEqual({(e["owner_name"], e["interface_name"]) for e in entries}, {("device-01", "eth7")})
 
 
 class TimelineTests(TestCase):
@@ -215,31 +220,21 @@ class OverlappingInterfacePKTests(TestCase):
     """dcim.Interface and virtualization.VMInterface PKs overlap; each must resolve via its own type."""
 
     def setUp(self):
-        from core.models import ObjectChange
-        from django.contrib.contenttypes.models import ContentType
         from virtualization.models import VirtualMachine, VMInterface
 
         self.iface = make_interface(make_device("device-01"), "eth0")
         vm = VirtualMachine.objects.create(name="vm-01")
-        vm_iface = VMInterface.objects.create(pk=self.iface.pk, virtual_machine=vm, name="ens3")
-        ObjectChange.objects.create(
-            changed_object_type=ContentType.objects.get_for_model(VMInterface),
-            changed_object_id=vm_iface.pk,
-            action="delete",
-            object_repr="vm-01 > ens3",
-            user_name="admin",
-            request_id="00000000-0000-0000-0000-000000000002",
-        )
-        vm_iface.delete()
+        with TRACKING_OFF:
+            vm_iface = tracked(lambda: VMInterface.objects.create(pk=self.iface.pk, virtual_machine=vm, name="ens3"))
+            tracked(lambda: IPAddress.objects.create(address="192.0.2.21/24", assigned_object=vm_iface))
+            tracked(lambda: IPAddress.objects.create(address="192.0.2.22/24", assigned_object=self.iface))
+            tracked(vm_iface.delete)  # NetBox logs the bare name "ens3"; the IP on it is deleted too
 
-    def details(self, object_type):
-        payload = {"assigned_object_id": self.iface.pk, "assigned_object_type": object_type}
-        return change_details(payload, ObjectLookup([payload]))
+    def owners(self, address):
+        return {(e["owner_name"], e["interface_name"]) for e in native_events(address)}
 
     def test_deleted_vminterface_resolves_from_its_changelog(self):
-        details = self.details("virtualization.vminterface")
-        self.assertEqual((details["host_name"], details["interface_name"]), ("vm-01", "ens3"))
+        self.assertEqual(self.owners("192.0.2.21"), {("vm-01", "ens3")})
 
     def test_live_interface_is_not_overridden_by_other_types_changelog(self):
-        details = self.details("dcim.interface")
-        self.assertEqual((details["host_name"], details["interface_name"]), ("device-01", "eth0"))
+        self.assertEqual(self.owners("192.0.2.22"), {("device-01", "eth0")})

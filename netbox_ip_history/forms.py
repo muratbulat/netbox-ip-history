@@ -8,13 +8,16 @@ from utilities.forms.rendering import FieldSet
 from utilities.forms.widgets import BulkEditNullBooleanSelect, DateTimePicker
 
 from .choices import DateOrderChoices, EventTypeChoices, ImportStatusChoices, SourceTypeChoices
+from .filtersets import ASSET_TYPE_CHOICES
 from .importers import importer_for
 from .importers.base import parse_delimiter
-from .models import HistoricalIPEvent, ImportJob, ImportSource
+from .models import HistoricalAsset, HistoricalIPEvent, ImportJob, ImportSource
 from .services.normalize import RecordError, normalize_ip
+from .services.query import parse as parse_search
 
 __all__ = (
     "CompareForm",
+    "HistoricalAssetFilterForm",
     "HistoricalIPEventFilterForm",
     "ImportForm",
     "ImportJobFilterForm",
@@ -112,6 +115,15 @@ class HistoricalIPEventFilterForm(NetBoxModelFilterSetForm):
         FieldSet("timestamp_after", "timestamp_before", name=_("Time")),
         FieldSet("owner_name", "dns_name", "mac_address", "source_username", name=_("Attributes")),
     )
+    q = forms.CharField(
+        required=False,
+        label=_("Search"),
+        validators=[parse_search],
+        help_text=_(
+            'Words must all match; use "quoted phrases", -word to exclude, an address, prefix or CIDR, '
+            "and field:value (e.g. host:web vrf:prod after:2026-01-01)."
+        ),
+    )
     ip_address = forms.CharField(required=False, label=_("IP address"))
     vrf = forms.CharField(required=False, label=_("VRF"), help_text=_("Name, RD, or 'Global'"))
     event_type = forms.MultipleChoiceField(choices=EventTypeChoices, required=False, label=_("Event type"))
@@ -127,6 +139,34 @@ class HistoricalIPEventFilterForm(NetBoxModelFilterSetForm):
     dns_name = forms.CharField(required=False, label=_("DNS name"))
     mac_address = forms.CharField(required=False, label=_("MAC address"))
     source_username = forms.CharField(required=False, label=_("User"))
+    tag = TagFilterField(model)
+
+
+#
+# Historical assets
+#
+
+class HistoricalAssetFilterForm(NetBoxModelFilterSetForm):
+    model = HistoricalAsset
+    fieldsets = (
+        FieldSet("q", "filter_id", "tag"),
+        FieldSet("name", "object_type", "deleted", "source_id", name=_("Asset")),
+        FieldSet("cluster_name", "site_name", "status", "serial", name=_("Attributes")),
+    )
+    name = forms.CharField(required=False, label=_("Name"))
+    object_type = forms.MultipleChoiceField(
+        choices=ASSET_TYPE_CHOICES, required=False, label=_("Object type"),
+    )
+    deleted = forms.NullBooleanField(
+        required=False, widget=forms.Select(choices=BOOLEAN_WITH_BLANK_CHOICES), label=_("Deleted")
+    )
+    source_id = DynamicModelMultipleChoiceField(
+        queryset=ImportSource.objects.all(), required=False, label=_("Source")
+    )
+    cluster_name = forms.CharField(required=False, label=_("Cluster"))
+    site_name = forms.CharField(required=False, label=_("Site"))
+    status = forms.CharField(required=False, label=_("Status"))
+    serial = forms.CharField(required=False, label=_("Serial number"))
     tag = TagFilterField(model)
 
 
@@ -160,11 +200,32 @@ def _clean_ip(value: str) -> str:
         raise forms.ValidationError(_("Enter a valid IPv4 or IPv6 address.")) from exc
 
 
+MAX_VRF_ID = 2**31 - 1
+
+
+def resolve_vrf_id(user, raw):
+    """
+    Resolve a ``vrf_id`` query parameter to ``(vrf, requested)`` for ``user``.
+
+    ``requested`` is False when no scope was asked for. When it is True and ``vrf`` is None the id
+    was malformed, unknown or not viewable by ``user``: callers return no results, so a hidden
+    VRF is indistinguishable from a missing one.
+    """
+    from ipam.models import VRF
+
+    raw = (raw or "").strip()
+    if not raw:
+        return None, False
+    if not raw.isascii() or not raw.isdigit() or int(raw) > MAX_VRF_ID:
+        return None, True
+    return VRF.objects.restrict(user, "view").filter(pk=int(raw)).first(), True
+
+
 class TimelineSearchForm(BootstrapFormMixin, forms.Form):
     ip = forms.CharField(
         required=False,
         label=_("IP address"),
-        widget=forms.TextInput(attrs={"placeholder": "192.0.2.10 / 2001:db8::10", "autofocus": True}),
+        widget=forms.TextInput(attrs={"placeholder": "192.0.2.10 / 2001:db8::10"}),
     )
     vrf = forms.CharField(required=False, label=_("VRF"), help_text=_("Name, RD, or 'Global'"))
     source = forms.CharField(required=False, label=_("Source"))
@@ -188,6 +249,42 @@ class TimelineSearchForm(BootstrapFormMixin, forms.Form):
                 "vrf", "source", "event_type", "oldest_first", "date_from", "date_to", "owner", "username",
             )},
         }
+
+
+AT_INPUT_FORMATS = ("%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
+
+
+def _at_field():
+    """
+    A point in time as an HTML datetime-local value. Naive values are read in the active time zone
+    (the user's time zone preference, else the NetBox ``TIME_ZONE``), as Django does for every form.
+    """
+    return forms.DateTimeField(
+        required=False,
+        label=_("Date and time"),
+        input_formats=AT_INPUT_FORMATS,
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+        help_text=_("Interpreted in your time zone."),
+    )
+
+
+class OwnerAtForm(BootstrapFormMixin, forms.Form):
+    """Point-in-time ownership lookup inside the Investigation card."""
+
+    at = _at_field()
+
+
+class RecoverySearchForm(BootstrapFormMixin, forms.Form):
+    """Recovery-mode part of the unified search form: the optional point in time (the text is the shared ``q``)."""
+
+    at = _at_field()
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("auto_id", "ip-history-%s")
+        super().__init__(*args, **kwargs)
+        self.fields["at"].label = _("Date and time (optional)")
+        self.fields["at"].widget.attrs["aria-label"] = _("Date and time (optional)")
+        self.fields["at"].widget.attrs["title"] = _("Date and time (optional), interpreted in your time zone")
 
 
 class CompareForm(BootstrapFormMixin, forms.Form):

@@ -206,11 +206,13 @@ class NativeTenantTests(TestCase):
         change["postchange_data"]["tenant"] = {"id": 1, "name": "Exported"}
         self.assertEqual(describe_change(change, ObjectLookup(resolve=False))["tenant_name"], "Exported")
 
-    def test_native_backfill_repairs_events_recorded_without_tenant(self):
+    def test_native_backfill_never_rewrites_recorded_events(self):
+        # OP-01 (supersedes P2-16): --native records pending changes only. Blank fields of events
+        # recorded by 1.1.0 are filled by the separate repair command, never by re-recording.
         tenant = Tenant.objects.create(name="ACME", slug="acme")
         self.tracked(lambda: IPAddress.objects.create(address="198.51.100.64/24", tenant=tenant))
         HistoricalIPEvent.objects.filter(ip_address="198.51.100.64").update(tenant_name="")  # as recorded by 1.1.0
 
         call_command("import_ip_history", "--native", stdout=io.StringIO())
 
-        self.assertEqual(HistoricalIPEvent.objects.get(ip_address="198.51.100.64").tenant_name, "ACME")
+        self.assertEqual(HistoricalIPEvent.objects.get(ip_address="198.51.100.64").tenant_name, "")

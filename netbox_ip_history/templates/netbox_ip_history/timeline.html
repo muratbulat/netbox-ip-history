@@ -1,55 +1,72 @@
 {% extends 'generic/_base.html' %}
 {% load i18n %}
+{% load static %}
 
 {% block title %}{% if ip %}{{ ip }} — {% endif %}{% trans "IP History" %}{% endblock %}
 
 {% block control-buttons %}
-  {% if ip and events %}
+  {% if events and not recovery %}
     <a href="?{{ request.GET.urlencode }}&export=csv" class="btn btn-purple">
       <i class="mdi mdi-download" aria-hidden="true"></i> CSV
     </a>
     <a href="?{{ request.GET.urlencode }}&export=json" class="btn btn-purple">
       <i class="mdi mdi-download" aria-hidden="true"></i> JSON
     </a>
-    <a href="{% url 'plugins:netbox_ip_history:compare' %}?ip={{ ip }}" class="btn btn-outline-primary">
-      <i class="mdi mdi-compare-horizontal" aria-hidden="true"></i> {% trans "Compare sources" %}
-    </a>
+    {% if ip %}
+      <a href="{% url 'plugins:netbox_ip_history:compare' %}?ip={{ ip|urlencode }}{% if vrf_id %}&amp;vrf_id={{ vrf_id|urlencode }}{% endif %}" class="btn btn-outline-primary">
+        <i class="mdi mdi-compare-horizontal" aria-hidden="true"></i> {% trans "Compare sources" %}
+      </a>
+    {% endif %}
   {% endif %}
 {% endblock %}
 
 {% block content %}
-  <div class="card mb-3">
-    <h2 class="card-header">{% trans "Search" %}</h2>
-    <div class="card-body">
-      <form method="get" class="row g-2 align-items-end">
-        {% for field in form %}
-          <div class="col-12 col-md-{% if field.name == 'ip' %}4{% else %}2{% endif %}">
-            {% if field.field.widget.input_type == 'checkbox' %}
-              <div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div>
-            {% else %}
-              <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-              {{ field }}
-              {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
-            {% endif %}
-          </div>
-        {% endfor %}
-        <div class="col-12 col-md-2">
-          <button type="submit" class="btn btn-primary w-100"><i class="mdi mdi-magnify" aria-hidden="true"></i> {% trans "Search" %}</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  {% include 'netbox_ip_history/inc/search_form.html' %}
 
-  {% if ip %}
-    <div class="row mb-3">
-      <div class="col-6 col-md-3"><div class="card card-body"><div class="text-secondary">{% trans "Events" %}</div><div class="h2 mb-0">{{ events|length }}</div></div></div>
-      <div class="col-6 col-md-3"><div class="card card-body"><div class="text-secondary">{% trans "Sources" %}</div><div class="h2 mb-0">{{ sources|length }}</div></div></div>
-      <div class="col-6 col-md-3"><div class="card card-body"><div class="text-secondary">{% trans "First seen" %}</div><div class="h4 mb-0">{{ first_seen|date:"Y-m-d H:i"|placeholder }}</div></div></div>
-      <div class="col-6 col-md-3"><div class="card card-body"><div class="text-secondary">{% trans "Last seen" %}</div><div class="h4 mb-0">{{ last_seen|date:"Y-m-d H:i"|placeholder }}</div></div></div>
-    </div>
-    <div class="card">
-      <h2 class="card-header">{% trans "Timeline" %} <span class="font-monospace">{{ ip }}</span></h2>
-      {% include 'netbox_ip_history/inc/timeline_table.html' %}
-    </div>
+  {% if recovery %}
+    {% if recovery_ignored %}
+      <div class="alert alert-info py-2" role="status" id="recovery-ignored-note">
+        <i class="mdi mdi-information-outline" aria-hidden="true"></i>
+        {% trans "Timeline filters, paging and export are not applied in recovery lookup." %}
+      </div>
+    {% endif %}
+    {% include 'netbox_ip_history/inc/recovery_results.html' %}
+  {% else %}
+    {% if vrf_id %}
+      <div class="mb-2" id="timeline-vrf-scope">
+        <span class="badge text-bg-info">
+          {% trans "VRF scope" %}:
+          {% if scope_vrf %}{{ scope_vrf.name }}{% if scope_vrf.rd %} ({{ scope_vrf.rd }}){% endif %}{% else %}{% trans "unavailable" %}{% endif %}
+        </span>
+        <a href="{% querystring vrf_id=None page=None %}" class="ms-1">{% trans "Remove VRF scope" %}</a>
+      </div>
+    {% endif %}
+
+    {% if inv_ip and not searching %}
+      {% include 'netbox_ip_history/inc/investigation.html' %}
+    {% endif %}
+
+    {% if ip or searching %}
+      <div class="small mb-2" id="timeline-stats">
+        <span class="text-secondary">{% trans "Events" %}:</span> {{ total }}
+        <span class="text-secondary">|</span>
+        <span class="text-secondary">{% trans "Sources" %}:</span> {{ source_count }}
+        <span class="text-secondary">|</span>
+        <span class="text-secondary">{% trans "First seen" %}:</span>
+        <span{% if first_seen %} title="{{ first_seen|date:'Y-m-d H:i:s T' }}"{% endif %}>{{ first_seen|date:"Y-m-d H:i"|placeholder }}</span>
+        <span class="text-secondary">|</span>
+        <span class="text-secondary">{% trans "Last seen" %}:</span>
+        <span{% if last_seen %} title="{{ last_seen|date:'Y-m-d H:i:s T' }}"{% endif %}>{{ last_seen|date:"Y-m-d H:i"|placeholder }}</span>
+      </div>
+      <div class="card" id="timeline-results">
+        {% include 'netbox_ip_history/inc/timeline_table.html' with show_ip=searching %}
+        {% if searching %}{% include 'inc/paginator.html' with paginator=paginator page=page %}{% endif %}
+      </div>
+    {% endif %}
   {% endif %}
+{% endblock %}
+
+{% block javascript %}
+  {{ block.super }}
+  <script src="{% static 'netbox_ip_history/search_form.js' %}"></script>
 {% endblock %}

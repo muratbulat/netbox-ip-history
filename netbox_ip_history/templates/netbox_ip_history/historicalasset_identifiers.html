@@ -1,0 +1,27 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n %}
+
+{% block panel_content %}
+  {% if asset_identifiers %}
+    <table class="table table-hover attr-table">
+      <thead>
+        <tr>
+          <th>{% trans "Identifier" %}</th>
+          <th>{% trans "Value" %}</th>
+          <th>{% trans "Provider" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for identifier in asset_identifiers %}
+          <tr>
+            <td>{{ identifier.key }}</td>
+            <td class="font-monospace">{{ identifier.value }}</td>
+            <td>{{ identifier.provider }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="card-body text-muted">{% trans "No identifiers recorded." %}</div>
+  {% endif %}
+{% endblock %}

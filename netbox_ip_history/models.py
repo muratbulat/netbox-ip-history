@@ -8,9 +8,27 @@ from django.utils.translation import gettext_lazy as _
 from netbox.models import NetBoxModel
 from netbox.models.features import JobsMixin
 
-from .choices import DateOrderChoices, EventTypeChoices, ImportModeChoices, ImportStatusChoices, SourceTypeChoices
+from .choices import (
+    DateOrderChoices,
+    EventTypeChoices,
+    EvidenceChoices,
+    ImportModeChoices,
+    ImportStatusChoices,
+    ProvenanceChoices,
+    RepairActionChoices,
+    RepairClassificationChoices,
+    RepairModeChoices,
+    SourceTypeChoices,
+)
 
-__all__ = ("HistoricalIPEvent", "ImportJob", "ImportSource")
+__all__ = (
+    "HistoricalAsset",
+    "HistoricalIPEvent",
+    "HistoryRepairChange",
+    "HistoryRepairRun",
+    "ImportJob",
+    "ImportSource",
+)
 
 #: Canonical scope label for addresses outside any VRF.
 GLOBAL_VRF = "Global"
@@ -165,6 +183,17 @@ class HistoricalIPEvent(NetBoxModel):
     prefix_length = models.PositiveSmallIntegerField(null=True, blank=True)
     vrf_name = models.CharField(verbose_name=_("VRF"), max_length=255, blank=True)
     vrf_rd = models.CharField(verbose_name=_("route distinguisher"), max_length=255, blank=True)
+    # Stable identity of the NetBox VRF a native event belongs to (VRF names are not unique).
+    # vrf_name/vrf_rd keep the recorded text when the VRF is later renamed or deleted.
+    vrf = models.ForeignKey(
+        to="ipam.VRF",
+        on_delete=models.SET_NULL,
+        related_name="+",
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name=_("NetBox VRF"),
+    )
     source_scope_identifier = models.CharField(max_length=255, blank=True)
     tenant_name = models.CharField(verbose_name=_("tenant"), max_length=255, blank=True)
     event_type = models.CharField(verbose_name=_("event type"), max_length=30, choices=EventTypeChoices)
@@ -197,6 +226,27 @@ class HistoricalIPEvent(NetBoxModel):
     related_netbox_ip = models.ForeignKey(
         to="ipam.IPAddress", on_delete=models.SET_NULL, related_name="+", null=True, blank=True
     )
+    # Historical identity (0015). Insert-only for native recording; blank/NULL on legacy rows.
+    evidence = models.CharField(
+        verbose_name=_("evidence"), max_length=16, choices=EvidenceChoices, blank=True,
+        help_text=_("How the fact was obtained. Blank on older events (native: recorded change; else imported)."),
+    )
+    identity_provenance = models.CharField(
+        verbose_name=_("identity provenance"), max_length=16, choices=ProvenanceChoices, blank=True,
+        help_text=_("Where the owner and interface names came from."),
+    )
+    # Object ids are plain integers, not foreign keys: they must survive deletion of the object.
+    assigned_object_type = models.CharField(verbose_name=_("assigned object type"), max_length=100, blank=True)
+    assigned_object_id = models.BigIntegerField(verbose_name=_("assigned object ID"), null=True, blank=True)
+    owner_object_type = models.CharField(verbose_name=_("owner object type"), max_length=100, blank=True)
+    owner_object_id = models.BigIntegerField(verbose_name=_("owner object ID"), null=True, blank=True)
+    cluster_name = models.CharField(verbose_name=_("cluster"), max_length=255, blank=True)
+    cluster_id = models.BigIntegerField(verbose_name=_("cluster ID"), null=True, blank=True)
+    owner_identifiers = models.JSONField(verbose_name=_("owner identifiers"), default=dict, blank=True)
+    counterpart_ip_address = models.GenericIPAddressField(
+        verbose_name=_("counterpart IP address"), null=True, blank=True,
+        help_text=_("The other address of an address change."),
+    )
 
     class Meta:
         ordering = ("-timestamp", "-pk")
@@ -207,6 +257,17 @@ class HistoricalIPEvent(NetBoxModel):
             models.Index(fields=("source", "-timestamp"), name="nih_event_source_time"),
             models.Index(fields=("event_type", "-timestamp"), name="nih_event_type_time"),
             models.Index(fields=("import_job",), name="nih_event_job"),
+            # Partial: legacy rows have no owner/counterpart, so the indexes only cover rows that can match.
+            models.Index(
+                fields=("owner_object_type", "owner_object_id"),
+                name="nih_event_owner_object",
+                condition=models.Q(owner_object_id__isnull=False),
+            ),
+            models.Index(
+                fields=("counterpart_ip_address",),
+                name="nih_event_counterpart",
+                condition=models.Q(counterpart_ip_address__isnull=False),
+            ),
         ]
 
     def __str__(self):
@@ -232,3 +293,123 @@ class HistoricalIPEvent(NetBoxModel):
         only users who may view the changelog may see it (as for live ObjectChanges).
         """
         return not self.is_native or (user is not None and user.has_perm("core.view_objectchange"))
+
+
+class HistoricalAsset(NetBoxModel):
+    """
+    Lifecycle of a device or virtual machine as seen by one source (names, status, deletion).
+
+    Written only through bulk/queryset operations so that it creates no change records. Kept because
+    NetBox purges its changelog; the object id survives deletion of the object.
+    """
+
+    source = models.ForeignKey(
+        to=ImportSource, on_delete=models.PROTECT, related_name="assets", verbose_name=_("source")
+    )
+    object_type = models.CharField(verbose_name=_("object type"), max_length=100)
+    object_id = models.BigIntegerField(verbose_name=_("object ID"))
+    name = models.CharField(verbose_name=_("name"), max_length=255, blank=True)
+    # [{"name", "first_seen", "last_seen", "evidence"}]
+    names = models.JSONField(verbose_name=_("names"), default=list, blank=True)
+    cluster_name = models.CharField(verbose_name=_("cluster"), max_length=255, blank=True)
+    cluster_id = models.BigIntegerField(verbose_name=_("cluster ID"), null=True, blank=True)
+    site_name = models.CharField(verbose_name=_("site"), max_length=255, blank=True)
+    location_name = models.CharField(verbose_name=_("location"), max_length=255, blank=True)
+    tenant_name = models.CharField(verbose_name=_("tenant"), max_length=255, blank=True)
+    role_name = models.CharField(verbose_name=_("role"), max_length=255, blank=True)
+    # Inventory status, never power state.
+    status = models.CharField(verbose_name=_("status"), max_length=50, blank=True)
+    # [{"status", "since", "change_id"}]
+    statuses = models.JSONField(verbose_name=_("statuses"), default=list, blank=True)
+    serial = models.CharField(verbose_name=_("serial number"), max_length=255, blank=True)
+    identifiers = models.JSONField(verbose_name=_("identifiers"), default=dict, blank=True)
+    created_time = models.DateTimeField(verbose_name=_("created at"), null=True, blank=True)
+    deleted_time = models.DateTimeField(verbose_name=_("deleted at"), null=True, blank=True)
+    deleted_by = models.CharField(verbose_name=_("deleted by"), max_length=255, blank=True)
+    deleted_change_id = models.BigIntegerField(verbose_name=_("deletion change ID"), null=True, blank=True)
+    first_seen = models.DateTimeField(verbose_name=_("first seen"), null=True, blank=True)
+    last_seen = models.DateTimeField(verbose_name=_("last seen"), null=True, blank=True)
+    last_observed = models.DateTimeField(verbose_name=_("last observed"), null=True, blank=True)
+
+    class Meta:
+        ordering = ("name", "pk")
+        verbose_name = _("historical asset")
+        verbose_name_plural = _("historical assets")
+        constraints = [
+            models.UniqueConstraint(fields=("source", "object_type", "object_id"), name="nih_asset_source_object"),
+        ]
+        indexes = [
+            models.Index(fields=("name",), name="nih_asset_name"),
+            models.Index(fields=("object_type", "object_id"), name="nih_asset_object"),
+        ]
+
+    def __str__(self):
+        # NetBox's generic pages (change log, journal, bookmarks) render str() without object permissions on the
+        # inventory: the name of an asset that still exists is a current detail (services/visibility.py), so
+        # only a deleted asset's (historical) name is used here.
+        if self.deleted_time and self.name:
+            return self.name
+        return f"{self.object_type} #{self.object_id}"
+
+    def get_absolute_url(self):
+        return reverse("plugins:netbox_ip_history:historicalasset", args=[self.pk])
+
+
+class HistoryRepairRun(models.Model):
+    """One run of the history repair command (dry run, apply or rollback); command-only."""
+
+    created = models.DateTimeField(verbose_name=_("created"), auto_now_add=True)
+    started = models.DateTimeField(verbose_name=_("started"), null=True, blank=True)
+    finished = models.DateTimeField(verbose_name=_("finished"), null=True, blank=True)
+    mode = models.CharField(verbose_name=_("mode"), max_length=16, choices=RepairModeChoices)
+    status = models.CharField(
+        verbose_name=_("status"), max_length=20, choices=ImportStatusChoices, default=ImportStatusChoices.PENDING
+    )
+    manifest_sha256 = models.CharField(verbose_name=_("manifest SHA-256"), max_length=64, blank=True)
+    summary = models.JSONField(verbose_name=_("summary"), default=dict, blank=True)
+    rollback_of = models.ForeignKey(
+        to="self", on_delete=models.SET_NULL, related_name="rollbacks", null=True, blank=True,
+        verbose_name=_("rollback of"),
+    )
+
+    class Meta:
+        ordering = ("-created", "-pk")
+        verbose_name = _("history repair run")
+        verbose_name_plural = _("history repair runs")
+
+    def __str__(self):
+        return f"{self.get_mode_display()} #{self.pk}"
+
+
+class HistoryRepairChange(models.Model):
+    """One proposed or applied change of a repair run, with before/after values for rollback."""
+
+    run = models.ForeignKey(
+        to=HistoryRepairRun, on_delete=models.CASCADE, related_name="changes", verbose_name=_("run")
+    )
+    event = models.ForeignKey(
+        to=HistoricalIPEvent, on_delete=models.SET_NULL, related_name="+", null=True, blank=True,
+        verbose_name=_("event"),
+    )
+    # Survives deletion of the event.
+    event_pk = models.BigIntegerField(verbose_name=_("event ID"), null=True, blank=True)
+    action = models.CharField(verbose_name=_("action"), max_length=16, choices=RepairActionChoices)
+    classification = models.CharField(
+        verbose_name=_("classification"), max_length=32, choices=RepairClassificationChoices
+    )
+    before = models.JSONField(verbose_name=_("before"), default=dict, blank=True)
+    after = models.JSONField(verbose_name=_("after"), default=dict, blank=True)
+    evidence = models.JSONField(verbose_name=_("evidence"), default=dict, blank=True)
+    applied = models.BooleanField(verbose_name=_("applied"), default=False)
+    rolled_back = models.BooleanField(verbose_name=_("rolled back"), default=False)
+
+    class Meta:
+        ordering = ("run", "pk")
+        verbose_name = _("history repair change")
+        verbose_name_plural = _("history repair changes")
+        indexes = [
+            models.Index(fields=("run", "event_pk"), name="nih_repairchange_run_event"),
+        ]
+
+    def __str__(self):
+        return f"{self.run} {self.get_action_display()} {self.event_pk or ''}".strip()

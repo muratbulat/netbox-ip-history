@@ -2,11 +2,12 @@
 {% load i18n %}
 
 {% block content %}
+  {% include 'netbox_ip_history/inc/investigation.html' %}
   <div class="card">
     <h2 class="card-header">
       {% trans "IP History" %} <span class="text-secondary fs-5">({{ vrf }})</span>
       <div class="card-actions">
-        <a href="{% url 'plugins:netbox_ip_history:timeline' %}?ip={{ object.address.ip }}&amp;vrf={{ vrf|urlencode }}" class="btn btn-ghost-primary btn-sm">
+        <a href="{% url 'plugins:netbox_ip_history:timeline' %}?ip={{ object.address.ip }}&amp;vrf={{ vrf|urlencode }}{% if vrf_id %}&amp;vrf_id={{ vrf_id }}{% endif %}" class="btn btn-ghost-primary btn-sm">
           <i class="mdi mdi-filter-variant" aria-hidden="true"></i> {% trans "Filter & export" %}
         </a>
       </div>

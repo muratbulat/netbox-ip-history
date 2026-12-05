@@ -3,17 +3,19 @@ import io
 from dataclasses import dataclass, field
 from typing import Any
 
-from django.db import transaction
+from django.db import connections, router, transaction
 from django.utils import timezone
 
-from ..choices import ImportStatusChoices
+from ..choices import EvidenceChoices, ImportStatusChoices, ProvenanceChoices
 from ..importers import importer_for
 from ..models import HistoricalIPEvent, ImportJob, ImportSource
 from .normalize import (
+    FINGERPRINT_FIELDS,
     RecordError,
     fingerprint,
     normalize_event_type,
     normalize_ip,
+    normalize_owner_type,
     normalize_prefix_length,
     normalize_timestamp,
     normalize_vrf,
@@ -21,6 +23,7 @@ from .normalize import (
 
 __all__ = (
     "BATCH_SIZE",
+    "IMPORT_LOCK_NAMESPACE",
     "ImportPermissionError",
     "ImportResult",
     "build_importer",
@@ -28,15 +31,38 @@ __all__ = (
     "normalize_record",
     "rollback_job",
     "run_import",
+    "source_lock_key",
 )
 
 BATCH_SIZE = 1000
 PREVIEW_ROWS = 25
+#: First key of the two-key PostgreSQL advisory lock serializing live imports per source
+#: (a fixed constant, never derived from hash(), so every process agrees on it).
+IMPORT_LOCK_NAMESPACE = 0x4E424948  # "NBIH"
 MAX_REPORTED_ERRORS = 500
 
-_EVENT_FIELDS = frozenset(
-    f.name for f in HistoricalIPEvent._meta.concrete_fields
-) - {"id", "source", "import_job", "related_netbox_ip", "created", "last_updated", "custom_field_data"}
+#: Columns no importer record may set directly. Object ids belong to this NetBox (a remote id is
+#: stored in owner_identifiers["source_object_id"] instead); evidence and provenance are decided here.
+_RESERVED_FIELDS = frozenset({
+    "evidence",
+    "identity_provenance",
+    "owner_object_type",
+    "owner_object_id",
+    "assigned_object_type",
+    "assigned_object_id",
+    "cluster_id",
+    "owner_identifiers",
+    "counterpart_ip_address",
+})
+_EVENT_FIELDS = (
+    frozenset(f.name for f in HistoricalIPEvent._meta.concrete_fields)
+    - {"id", "source", "import_job", "related_netbox_ip", "vrf", "created", "last_updated", "custom_field_data"}
+    - _RESERVED_FIELDS
+)
+#: Asset names an importer resolved itself (``record["identity"]``, e.g. from other rows of the same
+#: file). They fill blank columns after fingerprinting, so they never change a record's identity.
+_IDENTITY_FIELDS = ("owner_name", "owner_type", "device_name", "virtual_machine_name", "interface_name", "cluster_name")
+_OWNER_NAME_FIELDS = ("owner_name", "device_name", "virtual_machine_name")
 _MAX_LENGTHS = {
     f.name: f.max_length for f in HistoricalIPEvent._meta.concrete_fields if getattr(f, "max_length", None)
 }
@@ -91,8 +117,81 @@ def normalize_record(source: ImportSource, record: dict[str, Any], default_times
         vrf_name=normalize_vrf(record.get("vrf_name")),
         raw_data=record.get("raw_data") or {k: v for k, v in record.items() if k != "raw_data"},
     )
-    normalized["fingerprint"] = fingerprint(source.slug, normalized)
+    if normalized.get("owner_type"):
+        normalized["owner_type"] = normalize_owner_type(normalized["owner_type"])[: _MAX_LENGTHS["owner_type"]]
+    source_named_owner = any(normalized.get(f) for f in _OWNER_NAME_FIELDS)
+    # Identity-only values are added after this point: fingerprint v4 sees exactly what it saw before
+    # OP-14, so re-importing an older file still matches the events it created.
+    normalized["fingerprint"] = fingerprint(source.pk, normalized)
+    _apply_identity(source, record, normalized, source_named_owner)
     return normalized
+
+
+def _identifier_value(value: Any):
+    text = str(value).strip()
+    return int(text) if text.isascii() and text.isdigit() else text[:255]
+
+
+def _owner_identifiers(source: ImportSource, record: dict[str, Any]) -> dict[str, Any]:
+    """Identifiers supplied by the row: an external id (keyed by its kind) and the source's own object id."""
+    provider = str(getattr(source, "name", "") or "")
+    identifiers: dict[str, Any] = {}
+    external = str(record.get("owner_external_id") or "").strip()
+    if external:
+        kind = str(record.get("owner_external_id_kind") or "").strip()[:64] or "external"
+        identifiers[kind] = {"value": external[:255], "provider": provider or kind}
+    remote_id = str(record.get("owner_id") or "").strip()
+    if remote_id:
+        identifiers["source_object_id"] = {"value": _identifier_value(remote_id), "provider": provider}
+    return identifiers
+
+
+def _apply_identity(source: ImportSource, record: dict[str, Any], normalized: dict[str, Any], named: bool) -> None:
+    """Fill identity columns that are not part of the fingerprint; values from the row itself always win."""
+    identity = record.get("identity") if isinstance(record.get("identity"), dict) else {}
+    provenance = ProvenanceChoices.SOURCE if named else ""
+    resolved = False
+    # Never write a fingerprinted column here (owner_name, interface_name, ...): the stored row must
+    # recompute to the fingerprint it was deduplicated with (any later recompute or v5 migration).
+    # Display falls back to device_name / virtual_machine_name when owner_name is blank.
+    for name in _IDENTITY_FIELDS:
+        value = identity.get(name)
+        if name in FINGERPRINT_FIELDS or not (isinstance(value, str) and value.strip()) or normalized.get(name):
+            continue
+        normalized[name] = value.strip()[: _MAX_LENGTHS.get(name)]
+        resolved = resolved or name in _OWNER_NAME_FIELDS
+    identifiers = _owner_identifiers(source, record)
+    interface = identity.get("interface_name")
+    if isinstance(interface, str) and interface.strip() and not normalized.get("interface_name"):
+        identifiers["source_interface"] = {"value": interface.strip()[:255], "provider": str(source.name or "")}
+        resolved = True
+    for key, value in (identity.get("owner_identifiers") or {}).items():
+        identifiers.setdefault(key, value)
+    if identifiers:
+        normalized["owner_identifiers"] = identifiers
+    if not provenance and resolved:
+        provenance = identity.get("identity_provenance") or ProvenanceChoices.SOURCE
+    normalized["evidence"] = EvidenceChoices.IMPORTED
+    normalized["identity_provenance"] = provenance
+
+
+def source_lock_key(source: ImportSource) -> tuple[int, int]:
+    """Stable advisory lock key for live imports into ``source``."""
+    return IMPORT_LOCK_NAMESPACE, source.pk
+
+
+def _lock_source(source: ImportSource) -> None:
+    """
+    Serialize live imports into one source until the current transaction ends.
+
+    The duplicate check and insert of an import run in one transaction; without this lock, two
+    overlapping imports both miss each other's uncommitted rows, and the second fails on the
+    unique fingerprint once the first commits. With it, the second waits, then sees the first's
+    committed events and counts them as duplicates. Released automatically on commit or rollback.
+    """
+    using = router.db_for_write(HistoricalIPEvent)
+    with connections[using].cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s, %s)", source_lock_key(source))
 
 
 def _previous_import_warning(source: ImportSource, file_hash: str, exclude_pk=None) -> str | None:
@@ -120,15 +219,9 @@ def build_importer(source: ImportSource, data: bytes, format: str = "csv", delim
 
 def _index_for_search(instances: list[HistoricalIPEvent]) -> None:
     """bulk_create() emits no post_save, so feed NetBox's search cache once the import commits."""
-    if not instances:
-        return
+    from ..signals import index_for_search
 
-    def cache():
-        from netbox.search.backends import search_backend
-
-        search_backend.cache(instances, remove_existing=False)
-
-    transaction.on_commit(cache)
+    index_for_search(instances, remove_existing=False)
 
 
 def _process(source: ImportSource, importer, job: ImportJob | None, result: ImportResult) -> None:
@@ -210,6 +303,7 @@ def run_import(
         )
     try:
         with transaction.atomic():
+            _lock_source(source)
             job.status = ImportStatusChoices.RUNNING
             job.save()
             _process(source, importer, job, result)

@@ -18,6 +18,10 @@ class EventTypeChoices(ChoiceSet):
     IMPORTED = "imported"
     DISCOVERED = "discovered"
     UNKNOWN = "unknown"
+    # An address change (A -> B) yields a release fact on A and an arrival fact on B.
+    MOVED_AWAY = "moved_away"
+    MOVED_HERE = "moved_here"
+    OBSERVED = "observed"
 
     CHOICES = [
         (CREATED, _("Created"), "green"),
@@ -35,6 +39,41 @@ class EventTypeChoices(ChoiceSet):
         (IMPORTED, _("Imported"), "teal"),
         (DISCOVERED, _("Discovered"), "indigo"),
         (UNKNOWN, _("Unknown"), "gray"),
+        (MOVED_AWAY, _("Moved to another address"), "orange"),
+        (MOVED_HERE, _("Moved from another address"), "teal"),
+        (OBSERVED, _("Observed in inventory"), "gray"),
+    ]
+
+
+class EvidenceChoices(ChoiceSet):
+    """How an event's fact was obtained. Blank on legacy rows (native -> change, otherwise imported)."""
+
+    CHANGE = "change"
+    OBSERVED = "observed"
+    IMPORTED = "imported"
+
+    CHOICES = [
+        (CHANGE, _("Recorded change")),
+        (OBSERVED, _("Observation")),
+        (IMPORTED, _("Imported")),
+    ]
+
+
+class ProvenanceChoices(ChoiceSet):
+    """Where an event's owner and interface names came from."""
+
+    RECORDED = "recorded"
+    CHANGELOG = "changelog"
+    CURRENT = "current"
+    UNKNOWN = "unknown"
+    SOURCE = "source"
+
+    CHOICES = [
+        (RECORDED, _("Recorded at change time")),
+        (CHANGELOG, _("Changelog at change time")),
+        (CURRENT, _("Current inventory")),
+        (UNKNOWN, _("Unknown")),
+        (SOURCE, _("Source data")),
     ]
 
 
@@ -119,4 +158,44 @@ class ImportStatusChoices(ChoiceSet):
         (COMPLETED, _("Completed"), "green"),
         (FAILED, _("Failed"), "red"),
         (ROLLED_BACK, _("Rolled back"), "gray"),
+    ]
+
+
+class RepairClassificationChoices(ChoiceSet):
+    CONFIRMED_CORRECTION = "confirmed_correction"
+    SUPPORTED_ENRICHMENT = "supported_enrichment"
+    ALREADY_CORRECT = "already_correct"
+    AMBIGUOUS = "ambiguous"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    UNRECOVERABLE = "unrecoverable"
+
+    CHOICES = [
+        (CONFIRMED_CORRECTION, _("Confirmed correction")),
+        (SUPPORTED_ENRICHMENT, _("Supported enrichment")),
+        (ALREADY_CORRECT, _("Already correct")),
+        (AMBIGUOUS, _("Ambiguous")),
+        (INSUFFICIENT_EVIDENCE, _("Insufficient evidence")),
+        (UNRECOVERABLE, _("Unrecoverable")),
+    ]
+
+
+class RepairModeChoices(ChoiceSet):
+    DRY_RUN = "dry_run"
+    APPLY = "apply"
+    ROLLBACK = "rollback"
+
+    CHOICES = [
+        (DRY_RUN, _("Dry run")),
+        (APPLY, _("Apply")),
+        (ROLLBACK, _("Rollback")),
+    ]
+
+
+class RepairActionChoices(ChoiceSet):
+    UPDATE = "update"
+    CREATE = "create"
+
+    CHOICES = [
+        (UPDATE, _("Update")),
+        (CREATE, _("Create")),
     ]

@@ -1,0 +1,190 @@
+{% load i18n %}
+{% comment %}
+Recovery lookup results: one table of recovery rows (services/recovery.py contract, shaped by recovery_context() in
+views.py). Context: lookup, lookup_vrfs, lookup_ambiguous, recovery_vrf_id. The plugin only reports history; it does
+not know about backups.
+{% endcomment %}
+{% if lookup %}
+  {% if lookup.kind == "invalid" %}
+    <div class="alert alert-danger py-2" role="alert" id="recovery-error">
+      <i class="mdi mdi-alert-circle-outline" aria-hidden="true"></i> {{ lookup.error }}
+    </div>
+  {% else %}
+    <div class="card" id="asset-lookup-results">
+      <div class="card-body py-2 border-bottom small">
+        <span class="font-monospace">{{ lookup.query }}</span>
+        {% if lookup.at %}<span class="text-secondary">|</span> {% trans "Held at" %} {{ lookup.at|date:"Y-m-d H:i" }}{% endif %}
+        <span class="text-secondary">|</span>
+        <span class="text-secondary">{% trans "This shows recorded history only. The plugin does not know whether a backup of these assets exists." %}</span>
+        {% if lookup.truncated %}<span class="text-warning">| {% trans "The result is truncated; refine the search." %}</span>{% endif %}
+        {% if lookup_vrfs|length > 1 or recovery_vrf_id %}
+          <div class="mt-1" id="recovery-vrf-contexts">
+            <span class="text-secondary">{% trans "VRF" %}:</span>
+            {% if recovery_vrf_id %}
+              <a href="{% querystring vrf_id=None %}" class="badge text-bg-secondary">{% trans "All VRFs" %}</a>
+            {% endif %}
+            {% for context in lookup_vrfs %}
+              {% if context.vrf_id is not None and context.vrf_id|stringformat:"s" != recovery_vrf_id|stringformat:"s" %}
+                <a href="{% querystring vrf_id=context.vrf_id %}" class="badge text-bg-info" title="{{ context.rd }}">{{ context.vrf|default:_("Global") }} ({{ context.candidates }})</a>
+              {% else %}
+                <span class="badge text-bg-{% if context.vrf_id is None %}secondary{% else %}primary{% endif %}">{{ context.vrf|default:_("Global") }} ({{ context.candidates }})</span>
+              {% endif %}
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+      {% if lookup_ambiguous %}
+        <div class="alert alert-warning rounded-0 border-0 border-bottom py-2 mb-0" role="status" id="recovery-ambiguous">
+          <i class="mdi mdi-alert-outline" aria-hidden="true"></i>
+          {% trans "The recorded evidence does not identify a single owner; every candidate is listed." %}
+        </div>
+      {% endif %}
+      {% if lookup.rows %}
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0" id="recovery-table">
+            <thead>
+              <tr>
+                <th>{% trans "IP address" %}</th>
+                <th>{% trans "Asset name" %}</th>
+                <th>{% trans "Type" %}</th>
+                <th>{% trans "VRF" %}</th>
+                <th>{% trans "Cluster" %}</th>
+                <th>{% trans "Ownership period" %}</th>
+                <th>{% trans "Inventory status" %}</th>
+                <th>{% trans "Evidence" %}</th>
+                <th class="text-end">{% trans "Actions" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in lookup.rows %}
+                {% with n=row.n|stringformat:"s" %}
+                <tr data-recovery-row="{{ n }}"{% if lookup.at and row.held_at is False %} class="text-secondary"{% endif %}>
+                  <td class="text-nowrap">
+                    <a href="{{ row.timeline_url }}" class="font-monospace" id="lookup-ip-{{ n }}">{{ row.ip_address }}</a>
+                  </td>
+                  <td class="text-nowrap">
+                    <span id="lookup-name-{{ n }}">{{ row.name|placeholder }}</span>
+                    {% if row.name %}{% copy_content "name-"|add:n prefix="lookup-" %}{% endif %}
+                  </td>
+                  <td>{{ row.type_label|placeholder }}</td>
+                  <td>{{ row.vrf|default:_("Global") }}</td>
+                  <td class="text-nowrap">{{ row.cluster|placeholder }}</td>
+                  <td class="text-nowrap">
+                    {% if row.assigned_at %}{{ row.assigned_at|date:"Y-m-d H:i" }}{% elif row.first_seen %}<span title="{% trans 'Start not confirmed: first time the assignment was seen.' %}">≤ {{ row.first_seen|date:"Y-m-d H:i" }}</span>{% else %}—{% endif %}
+                    <br />–
+                    {% if row.released_at %}{{ row.released_at|date:"Y-m-d H:i" }}{% elif row.ended_at %}{% if row.end_exact %}{{ row.ended_at|date:"Y-m-d H:i" }}{% else %}<span title="{% trans 'Ended at or before this time.' %}">≤ {{ row.ended_at|date:"Y-m-d H:i" }}</span>{% endif %}{% elif row.present %}{% trans "ongoing" %}{% else %}<span title="{% trans 'The period has no recorded end and the asset is not visible in NetBox now.' %}">{% trans "no release recorded" %}</span>{% endif %}
+                    {% if lookup.at %}
+                      {% if row.held_at %}<div><span class="badge text-bg-success">{% trans "Held at that time" %}</span></div>
+                      {% elif row.held_at is False %}<div class="small">{% trans "Did not hold it then" %}</div>{% endif %}
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if row.deleted %}
+                      <span class="badge text-bg-danger">{% trans "Deleted" %}</span>
+                      <div class="small text-secondary">{{ row.deleted.time|date:"Y-m-d H:i" }}{% if row.deleted.by %} · {{ row.deleted.by }}{% endif %}</div>
+                    {% elif row.present %}
+                      <span class="badge text-bg-success">{% trans "Present" %}</span>
+                    {% else %}
+                      <span class="badge text-bg-secondary">{% trans "Unknown" %}</span>
+                    {% endif %}
+                  </td>
+                  <td class="text-nowrap">
+                    <span class="badge text-bg-{{ row.ownership_color }}">{{ row.ownership_label }}</span>
+                    <span class="badge text-bg-{{ row.confidence_color }}">{{ row.confidence_label }}</span>
+                  </td>
+                  <td class="text-end text-nowrap">
+                    {% if row.asset_url %}
+                      <a href="{{ row.asset_url }}" class="btn btn-sm btn-outline-primary" title="{% trans "Asset history" %}">
+                        <i class="mdi mdi-server" aria-hidden="true"></i><span class="visually-hidden">{% trans "Asset history" %}</span>
+                      </a>
+                    {% endif %}
+                    <a href="{{ row.timeline_url }}" class="btn btn-sm btn-outline-primary" title="{% trans "Timeline" %}">
+                      <i class="mdi mdi-timeline-clock-outline" aria-hidden="true"></i><span class="visually-hidden">{% trans "Timeline" %}</span>
+                    </a>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse"
+                            data-bs-target="#recovery-details-{{ n }}" aria-expanded="false" aria-controls="recovery-details-{{ n }}"
+                            title="{% trans "Details" %}">
+                      <i class="mdi mdi-chevron-down" aria-hidden="true"></i><span class="visually-hidden">{% trans "Details" %}</span>
+                    </button>
+                  </td>
+                </tr>
+                <tr class="collapse" id="recovery-details-{{ n }}">
+                  <td colspan="9" class="bg-body-tertiary">
+                    <div class="row g-3 small">
+                      <div class="col-12 col-lg-4">
+                        <div class="fw-bold">{% trans "Known names" %}</div>
+                        {% for name in row.name_rows %}
+                          <div>
+                            {{ name.name }}
+                            <span class="badge text-bg-{% if name.confirmed %}success{% else %}warning{% endif %}">{{ name.label }}</span>
+                            {% if name.first_seen %}<span class="text-secondary">{{ name.first_seen|date:"Y-m-d" }}{% if name.last_seen and name.last_seen != name.first_seen %} – {{ name.last_seen|date:"Y-m-d" }}{% endif %}</span>{% endif %}
+                          </div>
+                        {% empty %}
+                          <span class="text-secondary">{% trans "None recorded" %}</span>
+                        {% endfor %}
+                        {% if row.name_rows %}
+                          <div class="text-secondary mt-1">{% trans "Original name" %}: {{ row.name_rows.0.name }}</div>
+                        {% endif %}
+                      </div>
+                      <div class="col-12 col-lg-4">
+                        <div class="fw-bold">{% trans "Identifiers" %}</div>
+                        {% for ident in row.identifiers %}
+                          <div>
+                            <span class="text-secondary">{{ ident.key }}</span>
+                            <code id="lookup-ident-{{ n }}-{{ forloop.counter }}">{{ ident.value }}</code>
+                            {% with m=forloop.counter|stringformat:"s" %}{% copy_content "ident-"|add:n|add:"-"|add:m prefix="lookup-" %}{% endwith %}
+                            {% if ident.provider %}<span class="text-secondary">({{ ident.provider }})</span>{% endif %}
+                          </div>
+                        {% empty %}
+                          <span class="text-secondary">{% trans "None recorded" %}</span>
+                        {% endfor %}
+                        {% for mac in row.mac_addresses %}
+                          <div>
+                            <span class="text-secondary">{% trans "MAC address" %}</span>
+                            <code id="lookup-mac-{{ n }}-{{ forloop.counter }}">{{ mac }}</code>
+                            {% with m=forloop.counter|stringformat:"s" %}{% copy_content "mac-"|add:n|add:"-"|add:m prefix="lookup-" %}{% endwith %}
+                          </div>
+                        {% endfor %}
+                      </div>
+                      <div class="col-12 col-lg-4">
+                        <div class="fw-bold">{% trans "Placement" %}</div>
+                        <div><span class="text-secondary">{% trans "Interfaces" %}:</span> {{ row.interfaces|join:", "|placeholder }}</div>
+                        <div><span class="text-secondary">{% trans "Site" %}:</span> {{ row.site|placeholder }}</div>
+                        <div><span class="text-secondary">{% trans "Tenant" %}:</span> {{ row.tenant|placeholder }}</div>
+                        <div><span class="text-secondary">{% trans "Last confirmed" %}:</span> {{ row.last_confirmed|date:"Y-m-d H:i"|placeholder }}</div>
+                        {% if row.object_url %}<div><a href="{{ row.object_url }}">{% trans "Open in NetBox" %}</a></div>{% endif %}
+                      </div>
+                      {% if row.period_rows %}
+                        <div class="col-12">
+                          <div class="fw-bold">{% trans "Ownership periods" %}</div>
+                          {% for period in row.period_rows %}
+                            <div>
+                              {{ period.owner_name|default:"—" }}:
+                              {% if not period.start_exact %}≤ {% endif %}{{ period.start|date:"Y-m-d H:i" }}
+                              –
+                              {% if period.end %}{{ period.end|date:"Y-m-d H:i" }} ({{ period.end_reason_label|default:"—" }}){% else %}{% trans "ongoing" %}{% endif %}
+                              <span class="badge text-bg-{{ period.confidence_color }}">{{ period.confidence_label }}</span>
+                            </div>
+                          {% endfor %}
+                        </div>
+                      {% endif %}
+                    </div>
+                  </td>
+                </tr>
+                {% endwith %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <div class="card-body text-center text-secondary" id="recovery-empty">
+          {% if lookup.kind == "ip" %}
+            {% trans "No history recorded for this address." %}
+          {% else %}
+            {% trans "No matching asset found in the recorded history." %}
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endif %}

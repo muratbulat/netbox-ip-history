@@ -1,0 +1,27 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n %}
+
+{% block panel_content %}
+  {% if asset_statuses %}
+    <table class="table table-hover attr-table">
+      <thead>
+        <tr>
+          <th>{% trans "Status" %}</th>
+          <th>{% trans "Since" %}</th>
+          <th>{% trans "Change" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in asset_statuses %}
+          <tr>
+            <td>{{ entry.status }}</td>
+            <td>{{ entry.since|default_if_none:"—" }}</td>
+            <td>{{ entry.change_id|default_if_none:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="card-body text-muted">{% trans "No status changes recorded." %}</div>
+  {% endif %}
+{% endblock %}

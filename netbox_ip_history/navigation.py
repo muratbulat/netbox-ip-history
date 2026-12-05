@@ -23,6 +23,11 @@ menu = PluginMenu(
                     link_text=_("Events"),
                     permissions=["netbox_ip_history.view_historicalipevent"],
                 ),
+                PluginMenuItem(
+                    link="plugins:netbox_ip_history:historicalasset_list",
+                    link_text=_("Assets"),
+                    permissions=["netbox_ip_history.view_historicalasset"],
+                ),
             ),
         ),
         (

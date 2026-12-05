@@ -15,7 +15,11 @@ class IPAddressHistoryButton(PluginTemplateExtension):
         if not request.user.has_perm("netbox_ip_history.view_historicalipevent"):
             return ""
         address = self.context["object"]
-        query = urlencode({"ip": address.address.ip, "vrf": address.vrf.name if address.vrf else "Global"})
+        # vrf_id scopes by identity; vrf (the name) is for display and backward compatibility.
+        params = {"ip": address.address.ip, "vrf": address.vrf.name if address.vrf else "Global"}
+        if address.vrf_id:
+            params["vrf_id"] = address.vrf_id
+        query = urlencode(params)
         return format_html(
             '<a href="{}?{}" class="btn btn-primary"><i class="mdi mdi-history" aria-hidden="true"></i> {}</a>',
             reverse("plugins:netbox_ip_history:timeline"),

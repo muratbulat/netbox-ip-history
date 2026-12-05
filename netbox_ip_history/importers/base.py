@@ -52,6 +52,16 @@ DEFAULT_ALIASES: dict[str, tuple[str, ...]] = {
     "source_username": ("source_username", "username", "user", "user_name", "author", "modified_by"),
     "source_record_id": ("source_record_id", "record_id", "id"),
     "source_scope_identifier": ("source_scope_identifier", "network", "subnet"),
+    # Asset identity (OP-14). Never part of the fingerprint. "device_name" and "vm_name" also keep
+    # feeding owner_name above, so existing imports and searches behave as before.
+    "device_name": ("device_name", "device"),
+    "virtual_machine_name": ("virtual_machine_name", "vm_name", "vm", "virtual_machine"),
+    "owner_type": ("owner_type", "asset_type"),
+    "cluster_name": ("cluster_name", "cluster"),
+    "owner_external_id": ("owner_external_id",),
+    "owner_external_id_kind": ("owner_external_id_kind",),
+    #: The asset's numeric id in the source system; stored as an identifier, never as a local object id.
+    "owner_id": ("owner_id",),
 }
 
 

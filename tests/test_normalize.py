@@ -72,5 +72,26 @@ class NormalizeMiscTests(SimpleTestCase):
 
     def test_fingerprint_is_stable_and_source_scoped(self):
         record = {"ip_address": "192.0.2.1", "timestamp": "t", "event_type": "created"}
-        self.assertEqual(fingerprint("a", record), fingerprint("a", dict(record)))
-        self.assertNotEqual(fingerprint("a", record), fingerprint("b", record))
+        self.assertEqual(fingerprint(1, record), fingerprint(1, dict(record)))
+        self.assertNotEqual(fingerprint(1, record), fingerprint(2, record))
+
+    def test_fingerprint_is_keyed_by_source_pk_only(self):
+        record = {"ip_address": "192.0.2.1", "timestamp": "t", "event_type": "created"}
+        self.assertEqual(fingerprint(7, record), fingerprint("7", record))
+        for bad in (None, "", "lab-csv", True, -1):
+            with self.assertRaises(ValueError):
+                fingerprint(bad, record)
+
+    def test_fingerprint_v4_distinguishes_scope_prefix_tenant_and_site(self):
+        """D4: rows differing only by these (e.g. Infoblox DNS views) are distinct records."""
+        record = {"ip_address": "192.0.2.1", "timestamp": "t", "event_type": "imported", "hostname": "h"}
+        variants = [
+            record,
+            {**record, "source_scope_identifier": "external"},
+            {**record, "prefix_length": 24},
+            {**record, "tenant_name": "Tenant A"},
+            {**record, "site": "IST-1"},
+        ]
+        self.assertEqual(len({fingerprint(1, r) for r in variants}), len(variants))
+        # Missing and empty values hash the same, so stored events match freshly normalized records.
+        self.assertEqual(fingerprint(1, record), fingerprint(1, {**record, "prefix_length": None, "site": ""}))

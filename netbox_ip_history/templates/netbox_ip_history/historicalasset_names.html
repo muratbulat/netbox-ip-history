@@ -1,0 +1,29 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n %}
+
+{% block panel_content %}
+  {% if asset_names %}
+    <table class="table table-hover attr-table">
+      <thead>
+        <tr>
+          <th>{% trans "Name" %}</th>
+          <th>{% trans "First seen" %}</th>
+          <th>{% trans "Last seen" %}</th>
+          <th>{% trans "Evidence" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in asset_names %}
+          <tr>
+            <td>{{ entry.name }}</td>
+            <td>{{ entry.first_seen|default_if_none:"—" }}</td>
+            <td>{{ entry.last_seen|default_if_none:"—" }}</td>
+            <td>{{ entry.evidence }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="card-body text-muted">{% trans "No names recorded." %}</div>
+  {% endif %}
+{% endblock %}

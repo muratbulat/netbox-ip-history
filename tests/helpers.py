@@ -7,7 +7,7 @@ from django.contrib.contenttypes.models import ContentType
 from ipam.models import IPAddress
 from virtualization.models import VirtualMachine, VMInterface
 
-from netbox_ip_history.models import ImportSource
+from netbox_ip_history.models import HistoricalIPEvent, ImportSource
 from netbox_ip_history.signals import record_object_changes
 
 BASE_TIME = datetime(2026, 1, 1, tzinfo=UTC)
@@ -44,7 +44,10 @@ def ip_change(address, action="create", pre=None, post=None, minutes=0, user_nam
     )
     ObjectChange.objects.filter(pk=change.pk).update(time=BASE_TIME + timedelta(minutes=minutes))
     change.refresh_from_db()
-    record_object_changes([change])  # re-record with the backdated time
+    # Recorded events are immutable (re-recording keeps stored facts), so replace the event the
+    # receiver wrote with one recorded from the backdated change.
+    HistoricalIPEvent.objects.filter(fingerprint=f"netbox-oc-{change.pk}").delete()
+    record_object_changes([change])
     return change
 
 

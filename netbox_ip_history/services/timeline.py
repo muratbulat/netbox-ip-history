@@ -12,11 +12,12 @@ from collections.abc import Iterable
 from typing import Any
 
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.db.models.functions import Lower
 
-from ..choices import EventTypeChoices, SourceTypeChoices
+from ..choices import EventTypeChoices, EvidenceChoices, SourceTypeChoices
 from ..models import GLOBAL_VRF, HistoricalIPEvent
+from .history_state import HistoryResolver
 from .normalize import RecordError, normalize_ip
 
 __all__ = (
@@ -25,11 +26,17 @@ __all__ = (
     "classify_event_type",
     "compare_sources",
     "describe_change",
+    "describe_facts",
     "extract_ip_from_change",
+    "filter_events",
     "get_timeline",
     "native_events",
+    "native_vrf_identity",
     "owner_type",
+    "pending_native_changes",
     "resolve_assigned_object_type",
+    "search_entries",
+    "search_events",
 )
 
 INTERFACE = "interface"
@@ -86,19 +93,29 @@ def extract_ip_from_change(change) -> tuple[str | None, int | None]:
 
 
 class ObjectLookup:
-    """Batch resolver for object IDs referenced by ObjectChange payloads."""
+    """
+    Batch resolver for object IDs referenced by ObjectChange payloads.
 
-    def __init__(self, payloads: Iterable[dict] = (), resolve: bool = True):
+    ``interfaces=False`` skips the assigned-interface tables: callers that pass a HistoryResolver to
+    describe_change() resolve interfaces and their owners as of the change time there instead.
+    """
+
+    def __init__(self, payloads: Iterable[dict] = (), resolve: bool = True, interfaces: bool = True):
         self.resolve = resolve
+        self.load_interfaces = interfaces
         self.content_types: dict[int, str] = {}
         self.interfaces: dict[int, tuple[str, str]] = {}
         self.vminterfaces: dict[int, tuple[str, str]] = {}
         self.devices: dict[int, str] = {}
         self.virtual_machines: dict[int, str] = {}
         self.vrfs: dict[int, str] = {}
+        self.vrf_rds: dict[int, str] = {}
         self.tenants: dict[int, str] = {}
         self.device_names: set[str] = set()
         self.vm_names: set[str] = set()
+        # Parent (device / VM) id per assigned interface, keyed by (INTERFACE | VMINTERFACE, interface id).
+        # Filled for interfaces that still exist; classify_event_type() then tells same-named parents apart.
+        self.parent_ids: dict[tuple[str, int], int] = {}
         if resolve:
             self._prefetch([p for p in payloads if isinstance(p, dict)])
 
@@ -124,17 +141,19 @@ class ObjectLookup:
 
         if ct_ids:
             self.content_types = {ct.pk: ct.model for ct in ContentType.objects.filter(pk__in=ct_ids)}
-        if assigned:
-            self.interfaces = {
-                pk: (dev or "", name)
-                for pk, dev, name in Interface.objects.filter(pk__in=assigned).values_list("pk", "device__name", "name")
-            }
-            self.vminterfaces = {
-                pk: (vm or "", name)
-                for pk, vm, name in VMInterface.objects.filter(pk__in=assigned).values_list(
-                    "pk", "virtual_machine__name", "name"
-                )
-            }
+        if assigned and self.load_interfaces:
+            for pk, parent, dev, name in Interface.objects.filter(pk__in=assigned).values_list(
+                "pk", "device_id", "device__name", "name"
+            ):
+                self.interfaces[pk] = (dev or "", name)
+                if parent is not None:
+                    self.parent_ids[(INTERFACE, pk)] = parent
+            for pk, parent, vm, name in VMInterface.objects.filter(pk__in=assigned).values_list(
+                "pk", "virtual_machine_id", "virtual_machine__name", "name"
+            ):
+                self.vminterfaces[pk] = (vm or "", name)
+                if parent is not None:
+                    self.parent_ids[(VMINTERFACE, pk)] = parent
             # Interfaces deleted since the change: fall back to their own last changelog entry.
             # Intersection, not union: dcim and virtualization interface PKs overlap, so an ID
             # found in one table may still be a deleted object of the other type. Each changelog
@@ -157,7 +176,9 @@ class ObjectLookup:
         if vms:
             self.virtual_machines = dict(VirtualMachine.objects.filter(pk__in=vms).values_list("pk", "name"))
         if vrfs:
-            self.vrfs = dict(VRF.objects.filter(pk__in=vrfs).values_list("pk", "name"))
+            for pk, name, rd in VRF.objects.filter(pk__in=vrfs).values_list("pk", "name", "rd"):
+                self.vrfs[pk] = name
+                self.vrf_rds[pk] = rd or ""
         if tenants:
             self.tenants = dict(Tenant.objects.filter(pk__in=tenants).values_list("pk", "name"))
             # Tenants deleted since the change: their last changelog entry still names them.
@@ -193,6 +214,12 @@ class ObjectLookup:
 
     def is_vm(self, name: str) -> bool:
         return bool(name) and name.lower() in self.vm_names
+
+    def parent_id(self, kind: str | None, interface_id) -> int | None:
+        """Id of the device / VM owning an interface, if known (see ``parent_ids``)."""
+        if not kind or not isinstance(interface_id, int) or isinstance(interface_id, bool):
+            return None
+        return self.parent_ids.get((kind, interface_id))
 
 
 def _type_from_text(text: str) -> str | None:
@@ -330,18 +357,38 @@ def _raw_details(payload: dict, lookup: ObjectLookup, change=None) -> dict[str, 
     }
 
 
+def _content_type_owner(payload: dict, lookup: ObjectLookup) -> str | None:
+    """
+    Assignment type from the payload's content type id, as resolved by this NetBox's lookup.
+
+    Only native payloads (``lookup.resolve``) have resolvable content type ids; foreign exports
+    and name-only payloads yield None.
+    """
+    for key in ("assigned_object_type", "assigned_object_type_id"):
+        value = payload.get(key)
+        known = isinstance(value, int) and not isinstance(value, bool) and value in lookup.content_types
+        if known and (resolved := _type_from_text(lookup.content_types[value])):
+            return resolved
+    return None
+
+
 def change_details(payload, lookup: ObjectLookup | None = None, change=None) -> dict[str, str]:
     """
     Interpret one ipaddress ObjectChange payload.
 
-    When the IP's DNS name is a known Device (or VM) but the resolved owner is not, the DNS
-    name wins: interface IDs are reused across dcim/virtualization, so a stale or ambiguous
-    ID must not attach the address to the wrong kind of object.
+    When the owner type cannot be resolved from the payload's content type id (exports from
+    another instance, payloads without one), and the IP's DNS name is a known Device (or VM)
+    but the resolved owner is not, the DNS name wins: interface IDs are reused across
+    dcim/virtualization, so a stale or ambiguous ID must not attach the address to the wrong
+    kind of object. A resolvable content type makes the interface's owner definite; a DNS name
+    (possibly another asset's name) never replaces it.
     """
     if not isinstance(payload, dict):
         payload = {}
     lookup = lookup or ObjectLookup(resolve=False)
     details = _raw_details(payload, lookup, change)
+    if _content_type_owner(payload, lookup) is not None:
+        return details
     dns_name, host = details["dns_name"], details["host_name"]
     if dns_name and host and host.lower() != dns_name.lower():
         if lookup.is_device(dns_name):
@@ -376,6 +423,12 @@ def classify_event_type(
 
     Updates are ranked: status change, then (un/re)assignment and owner-type change, then
     interface, DNS name and hostname changes, falling back to UPDATED.
+
+    Owners are compared by name and, where the payloads carry them, by assignment type and id:
+    a move between distinct assets with equal names is OWNER_CHANGED (device vs VM) or
+    REASSIGNED (another interface of the same name, which one host cannot have twice, or a
+    different parent id when ``lookup.parent_ids`` knows it), never a plain update. Ownership
+    transitions (assigned, unassigned, reassigned, owner changed) take precedence over a status change.
     """
     action = str(action or "").lower()
     if action == "create":
@@ -387,9 +440,7 @@ def classify_event_type(
     if action != "update":
         return None
 
-    if pre_status and post_status and str(pre_status).lower() != str(post_status).lower():
-        return EventTypeChoices.STATUS_CHANGED
-
+    status_changed = bool(pre_status and post_status and str(pre_status).lower() != str(post_status).lower())
     pre_details, post_details = pre_details or {}, post_details or {}
 
     def field(details, key):
@@ -407,6 +458,26 @@ def classify_event_type(
         return EventTypeChoices.REASSIGNED
 
     pre_iface, post_iface = field(pre_details, "interface_name"), field(post_details, "interface_name")
+    if pre_host:
+        pre_payload, post_payload = pre_payload or {}, post_payload or {}
+        pre_kind = resolve_assigned_object_type(pre_payload, lookup)
+        post_kind = resolve_assigned_object_type(post_payload, lookup)
+        if pre_kind and post_kind and _OWNER_TYPES[pre_kind] != _OWNER_TYPES[post_kind]:
+            return EventTypeChoices.OWNER_CHANGED
+        pre_id, post_id = pre_payload.get("assigned_object_id"), post_payload.get("assigned_object_id")
+        moved = pre_id is not None and post_id is not None and pre_id != post_id
+        if moved and pre_iface.lower() == post_iface.lower():
+            return EventTypeChoices.REASSIGNED  # same host and interface names, another interface
+        if moved and lookup is not None and pre_kind == post_kind:
+            pre_parent, post_parent = lookup.parent_id(pre_kind, pre_id), lookup.parent_id(post_kind, post_id)
+            if pre_parent is not None and post_parent is not None and pre_parent != post_parent:
+                return EventTypeChoices.REASSIGNED
+
+    # Ownership transitions above outrank a status change made in the same save (a decommission that
+    # also clears the assignment is a release); the new status is still stored with the event.
+    if status_changed:
+        return EventTypeChoices.STATUS_CHANGED
+
     if pre_host and pre_iface.lower() != post_iface.lower():
         return EventTypeChoices.INTERFACE_CHANGED
 
@@ -429,14 +500,63 @@ def _action(change) -> str:
     return str(action or "").lower()
 
 
-def describe_change(change, lookup: ObjectLookup | None = None) -> dict[str, Any] | None:
+_OWNERSHIP_TRANSITIONS = frozenset((
+    EventTypeChoices.ASSIGNED, EventTypeChoices.UNASSIGNED, EventTypeChoices.REASSIGNED, EventTypeChoices.OWNER_CHANGED,
+))
+
+
+def describe_change(change, lookup: ObjectLookup | None = None, resolver=None) -> dict[str, Any] | None:
     """
     Normalized event fields for an ipaddress ObjectChange (model instance or dict), or None
     if no IP address can be determined.
+
+    Names are kept separately: ``owner_name`` is the asset (device / VM) name, copied into
+    ``device_name`` or ``virtual_machine_name`` by owner type; ``dns_name`` is the IP's DNS name.
+    NetBox has no OS hostname, so native events (``lookup.resolve``) record an empty ``hostname``;
+    exports from other instances keep their historical value (it is part of their fingerprint).
+    An unassignment records the owner the address was released from (the pre-change owner),
+    as a deletion does.
+
+    With a ``resolver`` (services.history_state.HistoryResolver, native changes only) owner and
+    interface names are resolved as of the change time and the identity fields (evidence,
+    provenance, assigned/owner object, cluster, MAC, identifiers) are added. An address change
+    is described here as one update; describe_facts() splits it into departure and arrival.
     """
+    facts = _describe(change, lookup, resolver, split_moves=False)
+    return facts[0][1] if facts else None
+
+
+def describe_facts(change, lookup: ObjectLookup | None = None, resolver=None) -> list[tuple]:
+    """
+    Every fact a native ipaddress ObjectChange yields, as ``(fingerprint suffix, fields, payload, identity)``.
+
+    Usually one fact (suffix ""). An update whose (host address, VRF id) differs between pre and post
+    yields two (OP-03): ``moved_away`` at the old address with the previous owner (suffix "-from") and
+    ``moved_here`` at the new one with the new owner (suffix ""), each naming the other address in
+    ``counterpart_ip_address``. ``payload`` is the side the fact describes (its VRF identity);
+    ``identity`` is the resolver's identity of the fact's owner (None without a resolver).
+    """
+    return _describe(change, lookup, resolver, split_moves=True)
+
+
+def _host_and_vrf(payload: dict) -> tuple[str | None, int | None, Any]:
+    """(host address, prefix length, raw VRF) of an ipaddress payload."""
+    try:
+        host, length = normalize_ip(payload.get("address"))
+    except RecordError:
+        return None, None, None
+    vrf = payload.get("vrf")
+    return host, length, vrf if _payload_int(vrf) is not None else None
+
+
+def _payload_int(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _describe(change, lookup, resolver, split_moves: bool) -> list[tuple]:
     ip, prefix_length = extract_ip_from_change(change)
     if not ip:
-        return None
+        return []
     lookup = lookup or ObjectLookup(resolve=False)
     pre = _get(change, "prechange_data") or {}
     post = _get(change, "postchange_data") or {}
@@ -444,22 +564,87 @@ def describe_change(change, lookup: ObjectLookup | None = None) -> dict[str, Any
     post = post if isinstance(post, dict) else {}
     payload = post or pre
     action = _action(change)
-    details = change_details(payload, lookup, change)
+    when = _get(change, "time")
+    identities: dict[int, dict | None] = {}
+
+    def identity(side: dict) -> dict | None:
+        if resolver is None:
+            return None
+        if id(side) not in identities:
+            identities[id(side)] = resolver.identity(side, when)
+        return identities[id(side)]
+
+    def details_of(side: dict) -> dict[str, str]:
+        details = change_details(side, lookup, change)
+        if (resolved := identity(side)) and resolved["resolved"]:
+            # Names as of the change time (never the current name as proof of an earlier one).
+            details["host_name"] = resolved["owner_name"]
+            details["interface_name"] = resolved["interface_name"] or details["interface_name"]
+        return details
+
+    details = details_of(payload)
     is_update = action == "update"
     username = str(_get(change, "user_name") or "")
+    pre_details = details_of(pre) if is_update and pre else {}
+    post_details = details_of(post) if is_update and post else {}
+
+    if split_moves and resolver is not None and is_update and pre and post:
+        old_ip, old_length, old_vrf = _host_and_vrf(pre)
+        new_ip, new_length, new_vrf = _host_and_vrf(post)
+        if old_ip and new_ip and (old_ip, old_vrf) != (new_ip, new_vrf):
+            common = {"action": action, "username": username, "lookup": lookup}
+            away = _fields(
+                **common, payload=pre, details=pre_details, owner_payload=pre, owner_details=pre_details,
+                identity=identity(pre), event_type=EventTypeChoices.MOVED_AWAY, ip=old_ip,
+                prefix_length=old_length, counterpart=new_ip,
+            )
+            here = _fields(
+                **common, payload=post, details=post_details, owner_payload=post, owner_details=post_details,
+                identity=identity(post), event_type=EventTypeChoices.MOVED_HERE, ip=new_ip,
+                prefix_length=new_length, counterpart=old_ip,
+            )
+            return [("-from", away, pre, identity(pre)), ("", here, post, identity(post))]
+
     event_type = classify_event_type(
         action,
         username,
         pre_payload=pre,
         post_payload=post,
-        pre_details=change_details(pre, lookup, change) if is_update and pre else {},
-        post_details=change_details(post, lookup, change) if is_update and post else {},
+        pre_details=pre_details,
+        post_details=post_details,
         pre_status=status_label(pre.get("status")),
         post_status=status_label(post.get("status")),
         lookup=lookup,
     ) or EventTypeChoices.UPDATED
+    if is_update and event_type not in _OWNERSHIP_TRANSITIONS and pre and post:
+        # Distinct assets with equal names (same-named VMs in two clusters, a re-created VM): the
+        # resolved owner ids tell them apart where names cannot.
+        before, after = identity(pre), identity(post)
+        if (
+            before and after and before["owner_object_id"] is not None and after["owner_object_id"] is not None
+            and (before["owner_object_type"], before["owner_object_id"])
+            != (after["owner_object_type"], after["owner_object_id"])
+        ):
+            event_type = EventTypeChoices.REASSIGNED
+    owner_payload, owner_details = payload, details
+    if event_type == EventTypeChoices.UNASSIGNED and pre:
+        owner_payload, owner_details = pre, pre_details  # released from: the previous owner
+    fields = _fields(
+        action=action, username=username, lookup=lookup, payload=payload, details=details,
+        owner_payload=owner_payload, owner_details=owner_details, identity=identity(owner_payload),
+        event_type=event_type, ip=ip, prefix_length=prefix_length, counterpart=None,
+    )
+    return [("", fields, payload, identity(owner_payload))]
+
+
+def _fields(
+    *, action, username, lookup, payload, details, owner_payload, owner_details, identity, event_type, ip,
+    prefix_length, counterpart,
+) -> dict[str, Any]:
+    owner = owner_details["host_name"]
+    kind = owner_type(owner_payload, lookup)
     tenant = payload.get("tenant")
-    return {
+    fields = {
         "ip_address": ip,
         "prefix_length": prefix_length,
         "event_type": event_type,
@@ -468,23 +653,56 @@ def describe_change(change, lookup: ObjectLookup | None = None) -> dict[str, Any
         "vrf_name": details["vrf_name"],
         # Native changelogs store the tenant's ID; exports from elsewhere may carry a name or object.
         "tenant_name": lookup.tenants.get(tenant, "") if isinstance(tenant, int) else _name(tenant),
-        "hostname": details["dns_name"] or details["host_name"],
+        "hostname": "" if lookup.resolve else details["dns_name"] or details["host_name"],
         "dns_name": details["dns_name"],
         "description": details["description"],
-        "owner_name": details["host_name"],
-        "owner_type": owner_type(payload, lookup),
-        "interface_name": details["interface_name"],
+        "owner_name": owner,
+        "owner_type": kind,
+        "device_name": owner if kind == "device" else "",
+        "virtual_machine_name": owner if kind == "virtualmachine" else "",
+        "interface_name": owner_details["interface_name"],
         "status": details["status"],
     }
+    if identity is not None:
+        fields.update(
+            evidence=EvidenceChoices.CHANGE,
+            identity_provenance=identity["provenance"],
+            assigned_object_type=identity["assigned_object_type"],
+            assigned_object_id=identity["assigned_object_id"],
+            owner_object_type=identity["owner_object_type"],
+            owner_object_id=identity["owner_object_id"],
+            cluster_name=identity["cluster_name"],
+            cluster_id=identity["cluster_id"],
+            mac_address=identity["mac_address"],
+            owner_identifiers=identity["owner_identifiers"],
+            counterpart_ip_address=counterpart,
+        )
+    return fields
 
 
-def _matches(entry: dict, vrf: str, event_type: str, owner: str, vrf_exact: bool = False) -> bool:
-    if vrf:
+def native_vrf_identity(payload, lookup: ObjectLookup) -> tuple[int | None, str]:
+    """
+    (VRF id, RD) of a native ipaddress payload's VRF, if it is a VRF that exists in this NetBox.
+
+    Only for payloads of this NetBox's own changelog (``lookup.resolve``): IDs in changelogs
+    exported from another instance mean nothing here.
+    """
+    vrf = payload.get("vrf") if isinstance(payload, dict) else None
+    if lookup.resolve and isinstance(vrf, int) and not isinstance(vrf, bool) and vrf in lookup.vrfs:
+        return vrf, lookup.vrf_rds.get(vrf, "")
+    return None, ""
+
+
+def _matches(entry: dict, vrf: str, event_type: str, owner: str, scope_vrf=None) -> bool:
+    if scope_vrf is not None:
+        if entry["vrf_id"] != scope_vrf.pk:
+            return False
+    elif vrf:
         wanted, actual = vrf.lower(), entry["vrf"].lower()
         if wanted == GLOBAL_VRF.lower():
-            matched = actual == GLOBAL_VRF.lower()
+            matched = actual == GLOBAL_VRF.lower() and entry["vrf_id"] is None
         else:
-            matched = wanted == actual if vrf_exact else wanted in actual
+            matched = wanted == actual
         if not matched:
             return False
     if event_type and entry["event_type"] != event_type:
@@ -497,6 +715,7 @@ def _matches(entry: dict, vrf: str, event_type: str, owner: str, vrf_exact: bool
 
 
 def _entry_from_event(event: HistoricalIPEvent) -> dict[str, Any]:
+    native = event.source.source_type == SourceTypeChoices.NETBOX
     return {
         "pk": event.pk,
         "kind": "event",
@@ -506,11 +725,15 @@ def _entry_from_event(event: HistoricalIPEvent) -> dict[str, Any]:
         "event_type_display": event.get_event_type_display(),
         "color": event.get_event_type_color(),
         "source": event.source.name,
-        "native": event.source.source_type == SourceTypeChoices.NETBOX,
+        "native": native,
         "ip_address": event.ip_address,
         "vrf": event.scope,
+        "vrf_id": event.vrf_id,
+        "vrf_rd": event.vrf_rd,
+        "vrf_ambiguous": False,
         "owner_type": event.owner_type,
-        "owner_name": event.owner_name or event.device_name or event.virtual_machine_name or event.hostname,
+        # An asset name only: never the hostname or DNS name (empty = unassigned).
+        "owner_name": event.owner_name or event.device_name or event.virtual_machine_name,
         "interface_name": event.interface_name,
         "hostname": event.hostname,
         "dns_name": event.dns_name,
@@ -518,6 +741,14 @@ def _entry_from_event(event: HistoricalIPEvent) -> dict[str, Any]:
         "status": event.status,
         "description": event.description,
         "username": event.source_username,
+        "undated": event.undated,
+        # Identity (0015); blank evidence on older rows is derived from the source type.
+        "evidence": event.evidence or (EvidenceChoices.CHANGE if native else EvidenceChoices.IMPORTED),
+        "provenance": event.identity_provenance,
+        "owner_object_type": event.owner_object_type,
+        "owner_object_id": event.owner_object_id,
+        "cluster": event.cluster_name,
+        "counterpart_ip": event.counterpart_ip_address or "",
     }
 
 
@@ -550,35 +781,92 @@ def native_events(ip_address, user=None, date_from=None, date_to=None, username=
     if exclude_pks:
         queryset = queryset.exclude(pk__in=exclude_pks)
 
-    changes = [c for c in queryset if extract_ip_from_change(c)[0] == canonical_ip]
+    # A change belongs to this address if either side names it: an address change (OP-03) is a
+    # departure from the old address as well as an arrival at the new one.
+    changes = [c for c in queryset if canonical_ip in _change_hosts(c)]
     lookup = ObjectLookup(
-        payload for change in changes for payload in (change.prechange_data, change.postchange_data)
+        (payload for change in changes for payload in (change.prechange_data, change.postchange_data)),
+        interfaces=False,
     )
-    entries = []
+    resolver = HistoryResolver(changes)
+    entries, current_details = [], []
     for change in changes:
-        fields = describe_change(change, lookup)
-        entries.append({
-            "pk": change.pk,
-            "kind": "objectchange",
-            "url": change.get_absolute_url(),
-            "timestamp": change.time,
-            "event_type": fields["event_type"],
-            "event_type_display": _EVENT_LABELS.get(fields["event_type"], fields["event_type"]),
-            "color": EventTypeChoices.colors.get(fields["event_type"]),
-            "source": "NetBox",
-            "native": True,
-            "ip_address": canonical_ip,
-            "vrf": fields["vrf_name"] or GLOBAL_VRF,
-            "owner_type": fields["owner_type"],
-            "owner_name": fields["owner_name"],
-            "interface_name": fields["interface_name"],
-            "hostname": fields["hostname"],
-            "dns_name": fields["dns_name"],
-            "mac_address": "",
-            "status": fields["status"],
-            "description": fields["description"],
-            "username": fields["source_username"],
-        })
+        for _suffix, fields, payload, identity in describe_facts(change, lookup, resolver):
+            if fields["ip_address"] != canonical_ip:
+                continue
+            current_details.append(identity["current_details"] if identity else {})
+            vrf = payload.get("vrf") if isinstance(payload, dict) else None
+            entries.append({
+                "pk": change.pk,
+                "kind": "objectchange",
+                "url": change.get_absolute_url(),
+                "timestamp": change.time,
+                "event_type": fields["event_type"],
+                "event_type_display": _EVENT_LABELS.get(fields["event_type"], fields["event_type"]),
+                "color": EventTypeChoices.colors.get(fields["event_type"]),
+                "source": "NetBox",
+                "native": True,
+                "ip_address": canonical_ip,
+                "vrf": fields["vrf_name"] or GLOBAL_VRF,
+                "vrf_id": _payload_int(vrf),
+                "vrf_rd": "",
+                "vrf_ambiguous": False,
+                "owner_type": fields["owner_type"],
+                "owner_name": fields["owner_name"],
+                "interface_name": fields["interface_name"],
+                "hostname": fields["hostname"],
+                "dns_name": fields["dns_name"],
+                "mac_address": fields["mac_address"],
+                "status": fields["status"],
+                "description": fields["description"],
+                "username": fields["source_username"],
+                "undated": False,
+                "evidence": fields["evidence"],
+                "provenance": fields["identity_provenance"],
+                "owner_object_type": fields["owner_object_type"],
+                "owner_object_id": fields["owner_object_id"],
+                "cluster": fields["cluster_name"],
+                "counterpart_ip": fields["counterpart_ip_address"] or "",
+            })
+    if user is not None:
+        _hide_unpermitted_current_names(entries, current_details, user)
+    return entries
+
+
+def _change_hosts(change) -> set[str]:
+    """Canonical host addresses named by either side of an ipaddress change (object_repr as fallback)."""
+    hosts = set()
+    for payload in (_get(change, "prechange_data"), _get(change, "postchange_data")):
+        if isinstance(payload, dict) and payload.get("address"):
+            try:
+                hosts.add(normalize_ip(payload["address"])[0])
+            except RecordError:
+                continue
+    if not hosts and (ip := extract_ip_from_change(change)[0]):
+        hosts.add(ip)
+    return hosts
+
+
+def _hide_unpermitted_current_names(entries: list[dict], current_details: list[dict], user) -> None:
+    """
+    Snapshot semantics (OP-17) for live changelog entries: a name read from the live inventory (provenance
+    ``current``) is a current detail, shown only if ``user`` may view that device / VM (cluster, interface and
+    MAC address likewise follow their own view permission). Names recorded at change time or resolved from
+    the changelog are history and stay. ``current_details`` is parallel to ``entries``. Same rule as stored
+    events (services.visibility).
+    """
+    from .visibility import redact_live_entries
+
+    redact_live_entries(entries, current_details, user)
+
+
+def _stored_entries(events, user) -> list[dict[str, Any]]:
+    """Timeline entries of stored events, current-inventory details hidden as for live entries (OP-17)."""
+    from .visibility import redact_event_entries
+
+    entries = [_entry_from_event(event) for event in events]
+    if user is not None:
+        redact_event_entries(events, entries, user)
     return entries
 
 
@@ -593,14 +881,22 @@ def get_timeline(
     owner="",
     username="",
     user=None,
-    vrf_exact=False,
+    vrf_exact=True,
+    scope_vrf=None,
 ):
     """
     Merged, sorted timeline for one IP address: stored HistoricalIPEvents plus native
     ObjectChanges not yet recorded as events. Invalid IPs yield an empty timeline.
 
     ``vrf="Global"`` matches events outside any VRF, however the source recorded that. Other
-    ``vrf`` values match VRF names or RDs as a substring, or exactly with ``vrf_exact``.
+    ``vrf`` values match a VRF name or RD exactly (case-insensitive); ``vrf_exact`` is kept for
+    compatibility and has no effect (substring matching merged unrelated VRFs).
+
+    ``scope_vrf`` (a NetBox VRF; overrides ``vrf``) scopes the timeline to that VRF by identity:
+    native events by VRF id, other events by RD when they carry one, else by name. Events that
+    name their VRF only by a name several VRFs share are included with ``vrf_ambiguous`` set,
+    in every timeline, never silently attributed.
+
     When ``user`` is given, results are restricted to objects the user may view.
     """
     try:
@@ -609,13 +905,44 @@ def get_timeline(
         return []
 
     queryset = HistoricalIPEvent.objects.all() if user is None else HistoricalIPEvent.objects.restrict(user, "view")
-    queryset = queryset.filter(ip_address=canonical_ip).select_related("source")
-    if vrf.lower() == GLOBAL_VRF.lower():
-        queryset = queryset.filter((Q(vrf_name="") | Q(vrf_name__iexact=GLOBAL_VRF)) & Q(vrf_rd=""))
-    elif vrf and vrf_exact:
-        queryset = queryset.filter(Q(vrf_name__iexact=vrf) | Q(vrf_rd__iexact=vrf))
+    queryset = filter_events(
+        queryset.filter(ip_address=canonical_ip).select_related("source"),
+        vrf=vrf, source=source, event_type=event_type, date_from=date_from, date_to=date_to,
+        owner=owner, username=username, scope_vrf=scope_vrf, user=user,
+    )
+
+    entries = _stored_entries(list(queryset), user)
+
+    if not source or source.lower() in "netbox":
+        recorded = _recorded_change_ids(canonical_ip)
+        entries.extend(
+            entry
+            for entry in native_events(
+                canonical_ip, user=user, date_from=date_from, date_to=date_to, username=username, exclude_pks=recorded
+            )
+            if _matches(entry, vrf, event_type, owner, scope_vrf)
+        )
+
+    _flag_ambiguous_vrfs(entries)
+    entries.sort(key=lambda entry: entry["timestamp"], reverse=not oldest_first)
+    return entries
+
+
+def filter_events(
+    queryset, vrf="", source="", event_type="", date_from=None, date_to=None, owner="", username="", scope_vrf=None,
+    user=None,
+):
+    """
+    The Timeline's structured filters, applied to a HistoricalIPEvent queryset (AND semantics).
+
+    With ``user``, the owner filter never matches names ``user`` may not see (services.visibility).
+    """
+    if scope_vrf is not None:
+        queryset = queryset.filter(vrf_scope_q(scope_vrf))
+    elif vrf.lower() == GLOBAL_VRF.lower():
+        queryset = queryset.filter(global_scope_q())
     elif vrf:
-        queryset = queryset.filter(Q(vrf_name__icontains=vrf) | Q(vrf_rd__icontains=vrf))
+        queryset = queryset.filter(Q(vrf_name__iexact=vrf) | Q(vrf_rd__iexact=vrf))
     if source:
         queryset = queryset.filter(Q(source__slug__icontains=source) | Q(source__name__icontains=source))
     if event_type:
@@ -625,30 +952,122 @@ def get_timeline(
     if date_to:
         queryset = queryset.filter(timestamp__date__lte=date_to)
     if owner:
-        queryset = queryset.filter(
-            Q(owner_name__icontains=owner)
-            | Q(hostname__icontains=owner)
-            | Q(device_name__icontains=owner)
-            | Q(virtual_machine_name__icontains=owner)
+        from .visibility import OWNER, event_guard
+
+        names = Q(owner_name__icontains=owner) | Q(device_name__icontains=owner) | Q(
+            virtual_machine_name__icontains=owner
         )
+        if (guard := event_guard(user, OWNER)) is not None:
+            names &= guard
+        queryset = queryset.filter(Q(hostname__icontains=owner) | names)
     if username:
         queryset = queryset.filter(source_username__icontains=username)
+    return queryset
 
-    events = list(queryset)
-    entries = [_entry_from_event(event) for event in events]
 
-    if not source or source.lower() in "netbox":
-        recorded = _recorded_change_ids(canonical_ip)
-        entries.extend(
-            entry
-            for entry in native_events(
-                canonical_ip, user=user, date_from=date_from, date_to=date_to, username=username, exclude_pks=recorded
-            )
-            if _matches(entry, vrf, event_type, owner, vrf_exact)
+def search_events(text, user=None, ip_address="", oldest_first=False, **filters):
+    """
+    Stored events matching free text ``text`` (services.query syntax) and the Timeline's
+    structured filters, for any number of addresses. Returns a lazy, ordered queryset for the
+    caller to paginate or stream; raises QuerySyntaxError for invalid text.
+
+    Unlike get_timeline() this does not read core.ObjectChange live (that is only bounded for
+    one address): changelog entries not yet recorded as events are reported by
+    pending_native_changes() and recorded by the native backfill.
+    """
+    from .query import search
+
+    queryset = HistoricalIPEvent.objects.all() if user is None else HistoricalIPEvent.objects.restrict(user, "view")
+    if ip_address:
+        try:
+            canonical_ip, _ = normalize_ip(ip_address)
+        except RecordError:
+            return queryset.none()
+        queryset = queryset.filter(ip_address=canonical_ip)
+    queryset = search(filter_events(queryset, user=user, **filters), text, user=user)
+    order = ("timestamp", "pk") if oldest_first else ("-timestamp", "-pk")
+    return queryset.select_related("source").order_by(*order)
+
+
+def search_entries(events, user=None) -> list[dict[str, Any]]:
+    """
+    Timeline entries for a page of stored events (VRF ambiguity flagged). Pass the requesting ``user``:
+    current-inventory details it may not see are hidden (one query per model for the page).
+    """
+    entries = _stored_entries(list(events), user)
+    _flag_ambiguous_vrfs(entries)
+    return entries
+
+
+def pending_native_changes(user=None):
+    """
+    ipaddress ObjectChanges not yet recorded as native events (what the native backfill records).
+
+    Restricted to changes ``user`` may view when given; none for users who cannot view the changelog.
+    """
+    from core.models import ObjectChange
+    from django.db.models import BigIntegerField
+    from django.db.models.functions import Cast
+
+    if user is not None and not user.has_perm("core.view_objectchange"):
+        return ObjectChange.objects.none()
+    recorded = (
+        HistoricalIPEvent.objects.filter(
+            source__source_type=SourceTypeChoices.NETBOX, source_record_id__regex=r"^[0-9]+$"
+        )
+        .annotate(change_id=Cast("source_record_id", BigIntegerField()))
+        .values("change_id")
+    )
+    queryset = ObjectChange.objects.all() if user is None else ObjectChange.objects.restrict(user, "view")
+    return queryset.filter(changed_object_type__model="ipaddress").exclude(pk__in=recorded)
+
+
+def global_scope_q() -> Q:
+    """Events outside any VRF, however the source recorded that."""
+    return (Q(vrf_name="") | Q(vrf_name__iexact=GLOBAL_VRF)) & Q(vrf_rd="") & Q(vrf__isnull=True)
+
+
+def vrf_scope_q(vrf) -> Q:
+    """
+    Events belonging to NetBox VRF ``vrf``: linked to it; else (unlinked) carrying its RD; else
+    (no RD) carrying its name. Name-only matches may be ambiguous; see _flag_ambiguous_vrfs().
+    """
+    unlinked = Q(vrf_rd="") & Q(vrf_name__iexact=vrf.name)
+    if vrf.rd:
+        unlinked |= Q(vrf_rd__iexact=vrf.rd)
+    return Q(vrf=vrf) | (Q(vrf__isnull=True) & unlinked)
+
+
+def _flag_ambiguous_vrfs(entries: list[dict]) -> None:
+    """
+    Flag stored events identified only by a VRF name that several NetBox VRFs share.
+
+    Counted over all VRFs, not only those the user may view: whether a name identifies one VRF
+    is a property of the data, and attributing history must not depend on the viewer.
+    """
+    from ipam.models import VRF
+
+    def name_only(entry):
+        return (
+            entry["kind"] == "event" and entry["vrf_id"] is None and not entry["vrf_rd"]
+            and entry["vrf"].lower() != GLOBAL_VRF.lower()
         )
 
-    entries.sort(key=lambda entry: entry["timestamp"], reverse=not oldest_first)
-    return entries
+    names = {entry["vrf"].lower() for entry in entries if name_only(entry)}
+    if not names:
+        return
+    shared = set(
+        VRF.objects.annotate(lname=Lower("name"))
+        .filter(lname__in=names)
+        .order_by()
+        .values("lname")
+        .annotate(count=Count("pk"))
+        .filter(count__gt=1)
+        .values_list("lname", flat=True)
+    )
+    for entry in entries:
+        if name_only(entry) and entry["vrf"].lower() in shared:
+            entry["vrf_ambiguous"] = True
 
 
 def _recorded_change_ids(canonical_ip: str) -> list[int]:
@@ -659,9 +1078,9 @@ def _recorded_change_ids(canonical_ip: str) -> list[int]:
     return [int(value) for value in values if str(value).isdigit()]
 
 
-def compare_sources(ip_address, user=None) -> list[dict[str, Any]]:
-    """Latest known state of an IP according to each source (NetBox first)."""
-    entries = get_timeline(ip_address, user=user)
+def compare_sources(ip_address, user=None, scope_vrf=None) -> list[dict[str, Any]]:
+    """Latest known state of an IP according to each source (NetBox first), optionally within one VRF."""
+    entries = get_timeline(ip_address, user=user, scope_vrf=scope_vrf)
     latest: dict[str, dict] = {}
     for entry in entries:  # newest first
         latest.setdefault("NetBox" if entry["native"] else entry["source"], entry)
@@ -676,6 +1095,8 @@ def compare_sources(ip_address, user=None) -> list[dict[str, Any]]:
             "vrf": entry["vrf"],
             "status": entry["status"],
             "event_type": entry["event_type"],
+            "event_type_display": entry["event_type_display"],
+            "color": entry["color"],
             "last_seen": entry["timestamp"],
         }
         for name, entry in latest.items()

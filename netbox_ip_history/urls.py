@@ -1,4 +1,5 @@
 from django.urls import include, path
+from django.views.generic import RedirectView
 from utilities.urls import get_model_urls
 
 from . import views
@@ -6,7 +7,10 @@ from . import views
 app_name = "netbox_ip_history"
 
 urlpatterns = [
-    path("", views.TimelineView.as_view(), name="timeline"),
+    # The timeline has its own path: NetBox's sidenav highlights a menu item whose URL occurs in the
+    # current URL, so a menu link at the plugin root would stay highlighted on every plugin page.
+    path("", RedirectView.as_view(pattern_name="plugins:netbox_ip_history:timeline", query_string=True)),
+    path("timeline/", views.TimelineView.as_view(), name="timeline"),
     path("compare/", views.CompareView.as_view(), name="compare"),
     path("import/", views.ImportView.as_view(), name="import"),
     path("supported-formats/", views.SourceSupportView.as_view(), name="source_support"),
@@ -16,4 +20,6 @@ urlpatterns = [
     path("import-jobs/<int:pk>/", include(get_model_urls(app_name, "importjob"))),
     path("events/", include(get_model_urls(app_name, "historicalipevent", detail=False))),
     path("events/<int:pk>/", include(get_model_urls(app_name, "historicalipevent"))),
+    path("assets/", include(get_model_urls(app_name, "historicalasset", detail=False))),
+    path("assets/<int:pk>/", include(get_model_urls(app_name, "historicalasset"))),
 ]

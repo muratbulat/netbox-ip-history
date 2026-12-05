@@ -12,7 +12,9 @@ CHUNK = 1000
 class Command(BaseCommand):
     help = (
         "Import IP history from an export file (--source/--file), or backfill native NetBox history from "
-        "core.ObjectChange (--native). Runs synchronously; uses the same service as the web workflow."
+        "core.ObjectChange (--native, pending changes only), or build the device/VM lifecycle store from retained "
+        "Device/VirtualMachine ObjectChanges (--assets). Runs synchronously; uses the same service as the "
+        "web workflow."
     )
 
     def add_arguments(self, parser):
@@ -22,14 +24,27 @@ class Command(BaseCommand):
         parser.add_argument("--delimiter", default=",", help='One character, or "tab" for tab-separated files')
         parser.add_argument("--dry-run", action="store_true", help="Validate and count without saving")
         parser.add_argument(
-            "--native", action="store_true", help="Record existing ipaddress ObjectChanges as native events"
+            "--native",
+            action="store_true",
+            help="Record ipaddress ObjectChanges not yet stored as native events (recorded events are never changed)",
+        )
+        parser.add_argument(
+            "--assets",
+            action="store_true",
+            help="Apply every retained Device/VirtualMachine ObjectChange to the asset lifecycle store (idempotent)",
         )
 
     def handle(self, *args, **options):
+        if options["native"] and options["assets"]:
+            raise CommandError("Use --native and --assets in separate runs")
+        if (options["native"] or options["assets"]) and (options["source"] or options["file"]):
+            raise CommandError("--native and --assets take no --source or --file")
         if options["native"]:
             return self.backfill_native(options["dry_run"])
+        if options["assets"]:
+            return self.backfill_assets(options["dry_run"])
         if not options["source"] or not options["file"]:
-            raise CommandError("--source and --file are required (or use --native)")
+            raise CommandError("--source and --file are required (or use --native or --assets)")
 
         source = ImportSource.objects.filter(slug=options["source"], enabled=True).first()
         if source is None:
@@ -58,24 +73,35 @@ class Command(BaseCommand):
             self.stderr.write(f"  row {error['row']}: {error['error']}")
 
     def backfill_native(self, dry_run):
-        from core.models import ObjectChange
+        """Record only pending ipaddress ObjectChanges; already recorded events are never rewritten."""
+        from ...services.timeline import pending_native_changes
+        from ...signals import backfill_native_events
 
-        from ...signals import get_native_source, record_object_changes
-
-        changes = ObjectChange.objects.filter(changed_object_type__model="ipaddress").select_related(
-            "changed_object_type"
-        ).order_by("pk")
-        total = changes.count()
         if dry_run:
-            self.stdout.write(f"Dry run: {total} ipaddress ObjectChange records would be recorded")
+            pending = pending_native_changes().count()
+            self.stdout.write(f"Dry run: {pending} pending ipaddress changes would be recorded")
             return
-        source = get_native_source()
-        recorded, batch = 0, []
-        for change in changes.iterator(chunk_size=CHUNK):
-            batch.append(change)
-            if len(batch) >= CHUNK:
-                recorded += len(record_object_changes(batch, source=source))
-                batch = []
-        if batch:
-            recorded += len(record_object_changes(batch, source=source))
-        self.stdout.write(self.style.SUCCESS(f"Recorded {recorded} of {total} native IP changes"))
+        recorded = backfill_native_events(batch_size=CHUNK)
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Recorded {recorded} pending native IP changes (already recorded events are left unchanged)"
+            )
+        )
+
+    def backfill_assets(self, dry_run):
+        """Apply retained Device/VM changes in pk-ordered chunks; replaying already applied changes changes nothing."""
+        from ...services.assets import apply_asset_changes, asset_changes
+
+        changes = asset_changes()
+        if dry_run:
+            self.stdout.write(f"Dry run: {changes.count()} device/VM changes would be applied to the asset store")
+            return
+        applied, written, last_pk = 0, 0, 0
+        # Keyset pagination: each chunk is a bounded query, so memory does not grow with the changelog.
+        while batch := list(changes.filter(pk__gt=last_pk)[:CHUNK]):
+            written += apply_asset_changes(batch)
+            applied += len(batch)
+            last_pk = batch[-1].pk
+        self.stdout.write(
+            self.style.SUCCESS(f"Applied {applied} device/VM changes; {written} asset record updates")
+        )
