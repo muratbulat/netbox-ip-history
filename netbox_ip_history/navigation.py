@@ -6,7 +6,7 @@ menu = PluginMenu(
     icon_class="mdi mdi-history",
     groups=(
         (
-            _("History"),
+            _("Investigation"),
             (
                 PluginMenuItem(
                     link="plugins:netbox_ip_history:timeline",
@@ -18,6 +18,11 @@ menu = PluginMenu(
                     link_text=_("Source Comparison"),
                     permissions=["netbox_ip_history.view_historicalipevent"],
                 ),
+            ),
+        ),
+        (
+            _("History"),
+            (
                 PluginMenuItem(
                     link="plugins:netbox_ip_history:historicalipevent_list",
                     link_text=_("Events"),
