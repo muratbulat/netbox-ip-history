@@ -28,6 +28,15 @@ TIMELINE = reverse("plugins:netbox_ip_history:timeline")
 EVENTS = reverse("plugins:netbox_ip_history:historicalipevent_list")
 
 
+class EnglishMixin:
+    """Pin English: an earlier test's request may leave another language active in this thread."""
+
+    def setUp(self):
+        super().setUp()
+        translation.activate("en")
+        self.addCleanup(translation.deactivate)
+
+
 def timeline_row(**fields):
     row = {
         "timestamp": T0, "ip_address": "192.0.2.10", "event_type": "assigned", "event_type_display": "Assigned",
@@ -39,7 +48,7 @@ def timeline_row(**fields):
     return row
 
 
-class ContextTableTests(SimpleTestCase):
+class ContextTableTests(EnglishMixin, SimpleTestCase):
     def render(self, table):
         from django.template import Context, Template
 
@@ -122,7 +131,7 @@ class TranslationTests(SimpleTestCase):
                     self.assertNotEqual(translation.gettext(text), text)
 
 
-class NavigationGroupTests(SimpleTestCase):
+class NavigationGroupTests(EnglishMixin, SimpleTestCase):
     def test_menu_groups_and_unchanged_urls(self):
         groups = {str(label): [item.link for item in group.items] for label, group in
                   ((group.label, group) for group in menu.groups)}
@@ -139,7 +148,7 @@ class NavigationGroupTests(SimpleTestCase):
                     self.assertTrue(item.permissions)
 
 
-class LayoutTests(SimpleTestCase):
+class LayoutTests(EnglishMixin, SimpleTestCase):
     def test_ip_tab_layout_is_declarative(self):
         layout = ui.ip_tab_layout()
         panels = [panel for row in layout for column in row for panel in column]
@@ -194,12 +203,17 @@ class TimelinePageTests(GrantMixin, TestCase):
         self.assertLess(html.index('id="investigation-summary"'), html.index('id="timeline-results"'))
         self.assertIn('<div class="collapse" id="investigation-details">', html)
 
-    def test_invalid_query_has_an_inline_error_state(self):
+    def test_invalid_query_is_presented_as_on_the_events_list(self):
         response = self.client.get(TIMELINE, {"q": '"unclosed'})
-        self.assertContains(response, 'id="timeline-search-error"')
-        self.assertContains(response, 'role="alert"')
+        messages = [str(m) for m in response.context["messages"]]
+        self.assertEqual(len(messages), 1)  # NetBox's message (toast)
+        self.assertTrue(messages[0].startswith("Invalid search query"))
+        # ... and the reason in the empty results table, not a page-specific alert.
+        self.assertNotContains(response, 'id="timeline-search-error"')
         self.assertNotContains(response, 'id="timeline-empty"')
-        self.assertEqual(list(response.context["messages"]), [])  # shown once, inline (no toast as well)
+        table = response.context["timeline_table"]
+        self.assertEqual((len(table.rows), table.empty_text), (0, messages[0]))
+        self.assertContains(response, 'id="timeline-results"')
 
     def test_landing_page_has_an_empty_state(self):
         self.assertContains(self.client.get(TIMELINE), 'id="timeline-empty"')
@@ -227,7 +241,12 @@ class EventListTests(TestCase):
 
     def test_invalid_query_explains_itself_in_the_table(self):
         response = self.client.get(EVENTS, {"q": '"unclosed'}, headers={"HX-Request": "true"})
-        self.assertContains(response, "Invalid search query")
+        self.assertContains(response, "Invalid search query")  # quick search (HTMX): the table says why
+        response = self.client.get(EVENTS, {"q": '"unclosed'})
+        messages = [str(m) for m in response.context["messages"]]
+        self.assertEqual(len(messages), 1)
+        self.assertTrue(messages[0].startswith("Invalid search query"))
+        self.assertEqual(response.context["table"].empty_text, messages[0])
 
 
 @override_settings(LOGIN_REQUIRED=True, EXEMPT_VIEW_PERMISSIONS=[])
@@ -257,7 +276,15 @@ class IPAddressTabTests(GrantMixin, TestCase):
         self.assertNotIn("badge", tab)
         # The panel actions get only request/object/perms: their links are built from the IP address itself.
         self.assertIn(f'href="{TIMELINE}?ip=192.0.2.40&amp;vrf_id={self.vrf.pk}"', html)
+        # The VRF the address history is scoped to, named as on NetBox's own breadcrumb for the address.
+        self.assertIn("Timeline (prod (65000:1))", html)
         self.assertIn(f"/plugins/ip-history/compare/?ip=192.0.2.40&amp;vrf_id={self.vrf.pk}", html)
+
+    def test_timeline_title_of_an_address_without_vrf(self):
+        self.grant("historicalipevent", ["view"])
+        unscoped = IPAddress.objects.create(address="192.0.2.41/24")
+        url = reverse("ipam:ipaddress_ip_history", args=[unscoped.pk])
+        self.assertContains(self.client.get(url), "Timeline (Global)")
 
 
 @override_settings(LOGIN_REQUIRED=True, EXEMPT_VIEW_PERMISSIONS=[])
@@ -268,47 +295,64 @@ class AssetAddressesTests(GrantMixin, TestCase):
         self.asset = make_asset("vm-gone", 4242, deleted_time=T0)
         self.url = reverse("plugins:netbox_ip_history:historicalasset", args=[self.asset.pk])
 
-    def test_addresses_come_from_the_restricted_lookup_and_only_this_asset(self):
-        self.grant("historicalipevent", ["view"])
-        rows = [
-            {"asset_pk": self.asset.pk, "ip_address": "192.0.2.50", "vrf_id": None, "vrf": "", "present": False},
-            {"asset_pk": self.asset.pk + 1, "ip_address": "192.0.2.51", "vrf_id": None, "vrf": "", "present": False},
-        ]
+    def service(self, rows, truncated=False):
         service = mock.Mock()
-        service.recovery_lookup.return_value = {"kind": "asset", "rows": rows}
-        with mock.patch("netbox_ip_history.views.recovery_service", return_value=service):
+        service.asset_addresses.return_value = {"rows": rows, "truncated": truncated}
+        return mock.patch("netbox_ip_history.views.recovery_service", return_value=service), service
+
+    def test_addresses_come_from_the_identity_scoped_service(self):
+        self.grant("historicalipevent", ["view"])
+        patcher, service = self.service(
+            [{"asset_pk": self.asset.pk, "ip_address": "192.0.2.50", "vrf_id": None, "vrf": "", "present": False}]
+        )
+        with patcher:
             response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        service.recovery_lookup.assert_called_once_with("vm-gone", self.user)
+        (asset, user), _ = service.asset_addresses.call_args
+        self.assertEqual((asset.pk, user), (self.asset.pk, self.user))
+        service.recovery_lookup.assert_not_called()  # never a name lookup
         self.assertContains(response, "192.0.2.50")
-        self.assertNotContains(response, "192.0.2.51")
         self.assertContains(response, "Associated IP addresses")
         self.assertContains(response, f'href="{TIMELINE}?mode=recovery&amp;q=vm-gone"')
         self.assertNotContains(response, 'id="asset-addresses-truncated"')
         for marker in ('id="asset-names"', 'id="asset-statuses"', 'id="asset-identifiers"'):
             self.assertContains(response, marker)
 
-    def test_a_truncated_lookup_never_claims_there_is_no_address(self):
-        rows = [{"asset_pk": self.asset.pk + 1, "ip_address": "192.0.2.51", "vrf_id": None, "vrf": "",
-                 "present": False}]
-        service = mock.Mock()
-        service.recovery_lookup.return_value = {"kind": "asset", "rows": rows, "truncated": True}
-        with mock.patch("netbox_ip_history.views.recovery_service", return_value=service):
+    def test_a_partial_list_says_so(self):
+        patcher, _service = self.service(
+            [{"asset_pk": self.asset.pk, "ip_address": "192.0.2.51", "vrf_id": None, "vrf": "", "present": False}],
+            truncated=True,
+        )
+        with patcher:
             response = self.client.get(self.url)
         self.assertContains(response, 'id="asset-addresses-truncated"')
-        self.assertNotContains(response, "No address recorded for this asset.")
-        self.assertContains(response, "The lookup for this name was truncated")
+        self.assertContains(response, "the first 50 in address order are shown")
+
+    def test_no_history_has_an_empty_state(self):
+        self.grant("historicalipevent", ["view"])
+        patcher, _service = self.service([])
+        with patcher:
+            response = self.client.get(self.url)
+        self.assertContains(response, "No address recorded for this asset.")
+        self.assertNotContains(response, 'id="asset-addresses-truncated"')
+
+    def test_without_the_event_permission_the_empty_state_says_why(self):
+        patcher, _service = self.service([])
+        with patcher:
+            response = self.client.get(self.url)
+        self.assertNotContains(response, "No address recorded for this asset.")  # never a false "no address"
+        self.assertContains(response, "Viewing the addresses requires permission to view IP history events.")
 
     def test_recovery_action_needs_the_event_permission(self):
         response = self.client.get(self.url)
         self.assertNotContains(response, "?mode=recovery&amp;q=vm-gone")
 
-    def test_a_hidden_name_is_not_looked_up(self):
-        service = mock.Mock()
-        with mock.patch("netbox_ip_history.views.recovery_service", return_value=service), \
-                mock.patch("netbox_ip_history.views.redact_assets",
-                           side_effect=lambda assets, user: [setattr(a, "name", "") for a in assets]):
+    def test_a_hidden_name_still_lists_addresses_by_identity(self):
+        self.grant("historicalipevent", ["view"])
+        patcher, service = self.service([])
+        with patcher, mock.patch("netbox_ip_history.views.redact_assets",
+                                 side_effect=lambda assets, user: [setattr(a, "name", "") for a in assets]):
             response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        service.recovery_lookup.assert_not_called()
-        self.assertNotContains(response, "Associated IP addresses")
+        service.asset_addresses.assert_called_once()
+        self.assertNotContains(response, "q=vm-gone")  # the panel's link does not reveal the redacted name

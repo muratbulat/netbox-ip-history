@@ -23,27 +23,32 @@ import re
 from django.utils.translation import gettext_lazy as _
 
 from ..choices import EventTypeChoices as E
-from ..choices import EvidenceChoices, ProvenanceChoices
+from ..choices import EvidenceChoices, ProvenanceChoices, SourceTypeChoices
+from ..models import HistoricalIPEvent
 from .normalize import RecordError, normalize_ip
 from .ownership import (
     DEVICE,
+    MAX_LOOKUP_ADDRESSES,
     NATIVE_LABEL,
     VIRTUAL_MACHINE,
     _assets_for,
+    _derive_periods,
     _name_at,
     _names_from_periods,
     _overlaps,
     _present_objects,
     _resolve_at,
+    _restricted,
     _same_owner,
     asset_details,
     lookup_assets,
     ownership,
 )
 from .query import FIELDS as QUERY_FIELDS
-from .visibility import unrestricted
+from .timeline import get_timelines
+from .visibility import OWNER, event_guard, unrestricted
 
-__all__ = ("MAX_QUERY_LENGTH", "MAX_ROWS", "classify_recovery_query", "recovery_lookup")
+__all__ = ("MAX_QUERY_LENGTH", "MAX_ROWS", "asset_addresses", "classify_recovery_query", "recovery_lookup")
 
 #: Longest accepted lookup text (asset names are at most 255 characters).
 MAX_QUERY_LENGTH = 255
@@ -270,6 +275,68 @@ def _asset_lookup(result, text, user, at, requested, scope) -> None:
                         rows.append(row)
     rows.sort(key=lambda r: (r["ip_address"], r["vrf"].lower(), r["first_seen"]))
     result["rows"] = rows
+
+
+def asset_addresses(asset, user) -> dict:
+    """
+    The addresses one historical asset held, by its persistent identity: events of the asset's own source
+    whose owner is the asset's object (``owner_object_type`` / ``owner_object_id``, indexed). Never by name,
+    so a renamed asset keeps its addresses, a reused host name never borrows another asset's, and imported
+    records (which carry no NetBox object identity) are not attributed to it; they still count as other
+    owners when a row's overlaps and periods are derived. Same rows as the recovery lookup (``RecoveryRow``,
+    one per address x VRF context of this asset), from the user's restricted history only.
+
+    ``asset`` must come from the user's restricted queryset and already be redacted (as on the asset page).
+    ``truncated`` is True when the asset held more than ``MAX_LOOKUP_ADDRESSES`` addresses (the first ones in
+    address order are shown); it is never reported as "no address".
+    """
+    result = {"rows": [], "truncated": False}
+    native = asset.source.source_type == SourceTypeChoices.NETBOX
+    label = NATIVE_LABEL if native else asset.source.name
+    key = (asset.object_type, asset.object_id)
+    events = _restricted(HistoricalIPEvent, user)
+    if (owner_visible := event_guard(user, OWNER)) is not None:
+        events = events.filter(owner_visible)  # as in the recovery lookup: a hidden owner never matches
+    ips = list(
+        events.filter(source_id=asset.source_id, owner_object_type=asset.object_type, owner_object_id=asset.object_id)
+        .order_by("ip_address").values_list("ip_address", flat=True).distinct()[: MAX_LOOKUP_ADDRESSES + 1]
+    )
+    if len(ips) > MAX_LOOKUP_ADDRESSES:
+        result["truncated"] = True
+        ips = ips[:MAX_LOOKUP_ADDRESSES]
+    if not ips:
+        return result
+
+    held = {}
+    for ip, entries in get_timelines(ips, user).items():  # one read for all addresses (no per-address queries)
+        periods_raw, _undated = _derive_periods(entries)
+        periods = [p.as_dict(i) for i, p in enumerate(periods_raw)]
+        mine = [
+            p for p in periods
+            if p["owner_known"] and p["source"] == label and (p["owner_object_type"], p["owner_object_id"]) == key
+        ]
+        if mine:
+            held[ip] = (mine, periods)
+
+    present = _present_objects({key}, user) if native and asset.object_type in _ASSET_TYPES else {}
+    details = asset_details(asset)
+    rds = _vrf_rds((p["vrf_id"] for mine, _all in held.values() for p in mine), user)
+
+    def info(_owner_key: str, _group: list) -> dict:
+        if not native or asset.object_type not in _ASSET_TYPES:
+            return {"present": None, **_details(details)}
+        return {"present": _present(key in present, details.get("deleted"), user), **_details(details)}
+
+    rows = []
+    for ip, (mine, periods) in held.items():
+        for context_key, context_periods in _contexts(mine).items():
+            first = context_periods[0]
+            context = {"vrf_id": first["vrf_id"], "vrf": first["vrf"], "rd": rds.get(first["vrf_id"], "")}
+            everything = [p for p in periods if _context_key(p) == context_key]
+            rows.extend(_rows(ip, context, context_periods, everything, None, info))
+    rows.sort(key=lambda r: (r["ip_address"], r["vrf"].lower(), r["first_seen"]))
+    result["rows"] = rows
+    return result
 
 
 # Rows ------------------------------------------------------------------------------------------------------

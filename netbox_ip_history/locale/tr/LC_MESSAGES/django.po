@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: netbox-ip-history\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 22:29+0000\n"
+"POT-Creation-Date: 2026-12-06 22:55+0000\n"
 "PO-Revision-Date: 2026-12-05 05:00+0300\n"
 "Last-Translator: muratbulat\n"
 "Language-Team: Turkish\n"
@@ -42,7 +42,7 @@ msgid "Created"
 msgstr "Oluşturuldu"
 
 #: choices.py:28 filtersets.py:177 forms.py:161 tables_context.py:320
-#: views.py:582
+#: views.py:570
 msgid "Deleted"
 msgstr "Silindi"
 
@@ -54,11 +54,11 @@ msgstr "Güncellendi"
 msgid "Assigned"
 msgstr "Atandı"
 
-#: choices.py:31 views.py:582 views.py:588
+#: choices.py:31 views.py:570 views.py:576
 msgid "Unassigned"
 msgstr "Ataması kaldırıldı"
 
-#: choices.py:32 views.py:583
+#: choices.py:32 views.py:571
 msgid "Reassigned"
 msgstr "Yeniden atandı"
 
@@ -78,7 +78,7 @@ msgstr "Durum değişti"
 msgid "Description changed"
 msgstr "Açıklama değişti"
 
-#: choices.py:37 views.py:583
+#: choices.py:37 views.py:571
 msgid "Owner changed"
 msgstr "Sahip değişti"
 
@@ -94,7 +94,7 @@ msgstr "İçe aktarıldı"
 msgid "Discovered"
 msgstr "Keşfedildi"
 
-#: choices.py:41 choices.py:75 tables_context.py:323 views.py:589 views.py:600
+#: choices.py:41 choices.py:75 tables_context.py:323 views.py:577 views.py:587
 msgid "Unknown"
 msgstr "Bilinmiyor"
 
@@ -186,7 +186,7 @@ msgstr "Desteklenen zenginleştirme"
 msgid "Already correct"
 msgstr "Zaten doğru"
 
-#: choices.py:176 tables_context.py:166 views.py:600
+#: choices.py:176 tables_context.py:166 views.py:587
 msgid "Ambiguous"
 msgstr "Belirsiz"
 
@@ -250,11 +250,11 @@ msgstr "VRF (tam ad, RD veya 'Global')"
 msgid "NetBox VRF (ID)"
 msgstr "NetBox VRF (ID)"
 
-#: filtersets.py:168 views.py:115 views.py:597
+#: filtersets.py:168 views.py:115 views.py:584
 msgid "Device"
 msgstr "Cihaz"
 
-#: filtersets.py:169 views.py:116 views.py:597
+#: filtersets.py:169 views.py:116 views.py:584
 msgid "Virtual machine"
 msgstr "Sanal makine"
 
@@ -363,7 +363,7 @@ msgstr "Önce"
 #: tables_context.py:219 tables_context.py:363 tables_context.py:414
 #: templates/netbox_ip_history/inc/recovery_results.html:130
 #: templates/netbox_ip_history/panels/owner_at.html:34 views.py:109
-#: views.py:588
+#: views.py:576
 msgid "Owner"
 msgstr "Sahip"
 
@@ -896,7 +896,7 @@ msgid "history repair changes"
 msgstr "geçmiş onarım değişiklikleri"
 
 #: navigation.py:5 template_content.py:27
-#: templates/netbox_ip_history/timeline.html:10 views.py:826
+#: templates/netbox_ip_history/timeline.html:10 views.py:812
 msgid "IP History"
 msgstr "IP Geçmişi"
 
@@ -906,7 +906,7 @@ msgstr "İnceleme"
 
 #: navigation.py:13 tables_context.py:344
 #: templates/netbox_ip_history/compare.html:14
-#: templates/netbox_ip_history/inc/search_form.html:17 ui.py:130
+#: templates/netbox_ip_history/inc/search_form.html:17 ui.py:146
 msgid "Timeline"
 msgstr "Zaman Çizelgesi"
 
@@ -918,7 +918,7 @@ msgstr "Kaynak Karşılaştırması"
 msgid "History"
 msgstr "Geçmiş"
 
-#: navigation.py:28 tables.py:32 templates/netbox_ip_history/timeline.html:60
+#: navigation.py:28 tables.py:32 templates/netbox_ip_history/timeline.html:53
 #: views.py:219
 msgid "Events"
 msgstr "Olaylar"
@@ -1035,12 +1035,12 @@ msgstr "Eksi işaretinden sonra bir arama terimi gelmelidir."
 msgid "The search query has too many terms (at most %(max)d)."
 msgstr "Arama sorgusunda çok fazla terim var (en fazla %(max)d)."
 
-#: services/recovery.py:54
+#: services/recovery.py:59
 #, python-brace-format
 msgid "Enter at most {limit} characters."
 msgstr "En fazla {limit} karakter girin."
 
-#: services/recovery.py:56
+#: services/recovery.py:61
 msgid ""
 "The recovery lookup takes one IP address or one asset name, MAC address, "
 "host name or identifier. Search syntax such as field:value, quotes or a "
@@ -1147,7 +1147,7 @@ msgstr "{ip} adresine"
 msgid "from {ip}"
 msgstr "{ip} adresinden"
 
-#: tables_context.py:153 tables_context.py:447 views.py:599
+#: tables_context.py:153 tables_context.py:447 views.py:586
 msgid "Observed"
 msgstr "Gözlemlendi"
 
@@ -1370,7 +1370,7 @@ msgstr "Kaynak başına son durum"
 msgid "In NetBox"
 msgstr "NetBox'ta"
 
-#: templates/netbox_ip_history/compare.html:36 views.py:899
+#: templates/netbox_ip_history/compare.html:36 views.py:883
 msgid "Yes"
 msgstr "Evet"
 
@@ -1382,13 +1382,11 @@ msgstr "Hayır"
 msgid ""
 "Enter an IP address to compare the latest record of every source side by "
 "side."
-msgstr ""
-"Her kaynağın en son kaydını yan yana karşılaştırmak için bir IP adresi girin."
+msgstr "Her kaynağın en son kaydını yan yana karşılaştırmak için bir IP adresi girin."
 
 #: templates/netbox_ip_history/historicalipevent_list.html:12
 #: templates/netbox_ip_history/inc/search_form.html:34
 #: templates/netbox_ip_history/inc/search_form.html:36
-#: templates/netbox_ip_history/timeline.html:49
 msgid "Search syntax"
 msgstr "Arama sözdizimi"
 
@@ -1534,7 +1532,7 @@ msgstr "Kaydetmek için:"
 msgid "All VRFs"
 msgstr "Tüm VRF'ler"
 
-#: templates/netbox_ip_history/inc/recovery_results.html:35 views.py:594
+#: templates/netbox_ip_history/inc/recovery_results.html:35 views.py:582
 msgid ""
 "The recorded evidence does not identify a single owner; every candidate is "
 "listed."
@@ -1604,7 +1602,7 @@ msgstr "NetBox nesnesi"
 msgid "Open in NetBox"
 msgstr "NetBox'ta aç"
 
-#: templates/netbox_ip_history/inc/recovery_results.html:128 ui.py:111
+#: templates/netbox_ip_history/inc/recovery_results.html:128 ui.py:127
 msgid "Ownership periods"
 msgstr "Sahiplik dönemleri"
 
@@ -1700,10 +1698,11 @@ msgid "Hint"
 msgstr "İpucu"
 
 #: templates/netbox_ip_history/panels/lookup_truncated.html:8
+#, python-format
 msgid ""
-"Similar asset names share the lookup's limits, so this list may be "
-"incomplete. Open the recovery lookup for all matches."
-msgstr "Benzer varlık adları aramanın sınırlarını paylaşır; bu liste eksik olabilir. Tüm eşleşmeler için kurtarma aramasını açın."
+"This asset held more addresses than are listed here; the first %(limit)s in "
+"address order are shown."
+msgstr "Bu varlığın burada listelenenden daha fazla adresi oldu; adres sırasına göre ilk %(limit)s tanesi gösteriliyor."
 
 #: templates/netbox_ip_history/panels/owner_at.html:15
 msgid "Look up"
@@ -1789,7 +1788,7 @@ msgstr ""
 "veya düz XML olarak ayrıştırılır; diğer her şey için kaynağın alan "
 "eşlemesini kullanın."
 
-#: templates/netbox_ip_history/timeline.html:16 ui.py:83
+#: templates/netbox_ip_history/timeline.html:16 ui.py:99
 msgid "Compare sources"
 msgstr "Kaynakları karşılaştır"
 
@@ -1803,48 +1802,51 @@ msgstr ""
 "Zaman çizelgesi filtreleri, sayfalama ve dışa aktarma kurtarma aramasında "
 "uygulanmaz."
 
-#: templates/netbox_ip_history/timeline.html:62
+#: templates/netbox_ip_history/timeline.html:55
 #, python-format
 msgid "Sources: %(count)s"
 msgstr "Kaynaklar: %(count)s"
 
-#: templates/netbox_ip_history/timeline.html:64
+#: templates/netbox_ip_history/timeline.html:57
 msgid "First seen:"
 msgstr "İlk görülme:"
 
-#: templates/netbox_ip_history/timeline.html:66
+#: templates/netbox_ip_history/timeline.html:59
 msgid "Last seen:"
 msgstr "Son görülme:"
 
-#: templates/netbox_ip_history/timeline.html:78
+#: templates/netbox_ip_history/timeline.html:71
 msgid ""
 "Enter an IP address for its merged history, or search the recorded events by "
 "host, MAC, VRF, user or date."
-msgstr ""
-"Birleşik geçmişi için bir IP adresi girin ya da kayıtlı olayları ana "
-"bilgisayar, MAC, VRF, kullanıcı veya tarihe göre arayın."
+msgstr "Birleşik geçmişi için bir IP adresi girin ya da kayıtlı olayları ana bilgisayar, MAC, VRF, kullanıcı veya tarihe göre arayın."
 
-#: ui.py:92
+#: ui.py:68
+#, python-brace-format
+msgid "Timeline ({vrf})"
+msgstr "Zaman Çizelgesi ({vrf})"
+
+#: ui.py:108
 msgid "Current ownership"
 msgstr "Mevcut sahiplik"
 
-#: ui.py:96
+#: ui.py:112
 msgid "Conflicts and hints"
 msgstr "Çakışmalar ve ipuçları"
 
-#: ui.py:100
+#: ui.py:116
 msgid "Owner at a specific date"
 msgstr "Belirli bir tarihteki sahip"
 
-#: ui.py:101
+#: ui.py:117
 msgid "Data completeness"
 msgstr "Veri bütünlüğü"
 
-#: ui.py:110
+#: ui.py:126
 msgid "Previous and current owners"
 msgstr "Önceki ve mevcut sahipler"
 
-#: ui.py:135
+#: ui.py:151
 msgid "Filter & export"
 msgstr "Filtrele ve dışa aktar"
 
@@ -1890,7 +1892,7 @@ msgstr "{job} içe aktarma işi zaten geri alınmıştı."
 msgid "Rolled back import job {job}: {count} events deleted."
 msgstr "{job} içe aktarma işi geri alındı: {count} olay silindi."
 
-#: views.py:376 views.py:987
+#: views.py:376 views.py:972
 #, python-brace-format
 msgid "Invalid search query: {error}"
 msgstr "Geçersiz arama sorgusu: {error}"
@@ -1920,162 +1922,159 @@ msgid "Inventory status history"
 msgstr "Envanter durumu geçmişi"
 
 #: views.py:498
-msgid "Associated IP addresses may be incomplete"
-msgstr "İlişkili IP adresleri eksik olabilir"
+msgid "Associated IP addresses: partial list"
+msgstr "İlişkili IP adresleri: kısmi liste"
 
 #: views.py:502
 msgid "Associated IP addresses"
 msgstr "İlişkili IP adresleri"
 
-#: views.py:541
+#: views.py:538
 msgid "No identifiers recorded."
 msgstr "Kayıtlı tanımlayıcı yok."
 
-#: views.py:543
+#: views.py:540
 msgid "No names recorded."
 msgstr "Kayıtlı ad yok."
 
-#: views.py:545
+#: views.py:542
 msgid "No status changes recorded."
 msgstr "Kayıtlı durum değişikliği yok."
 
-#: views.py:569
-msgid ""
-"The lookup for this name was truncated; open the recovery lookup for all "
-"matches."
-msgstr "Bu ad için arama kısaltıldı; tüm eşleşmeler için kurtarma aramasını açın."
-
-#: views.py:571
+#: views.py:559
 msgid "No address recorded for this asset."
 msgstr "Bu varlık için kayıtlı adres yok."
 
-#: views.py:582
+#: views.py:570
 msgid "Moved away"
 msgstr "Başka adrese taşındı"
 
-#: views.py:585
+#: views.py:573
 msgid "Strong"
 msgstr "Güçlü"
 
-#: views.py:585
+#: views.py:573
 msgid "Weak"
 msgstr "Zayıf"
 
-#: views.py:585
+#: views.py:573
 msgid "Low"
 msgstr "Düşük"
 
-#: views.py:588
+#: views.py:576
 msgid "Several candidates"
 msgstr "Birden çok aday"
 
-#: views.py:592
+#: views.py:580
 msgid "The address had been released and was not assigned again at that time."
 msgstr "Adres serbest bırakılmıştı ve o zamanda yeniden atanmamıştı."
 
-#: views.py:593
+#: views.py:581
 msgid "No recorded evidence covers that time."
 msgstr "O zamanı kapsayan kayıtlı kanıt yok."
 
-#: views.py:599
+#: views.py:586
 msgid "Confirmed"
 msgstr "Doğrulandı"
 
-#: views.py:599
+#: views.py:586
 msgid "Inferred"
 msgstr "Çıkarıldı"
 
-#: views.py:622
+#: views.py:609
 msgid "Native tracking is disabled"
 msgstr "Yerel izleme devre dışı"
 
-#: views.py:625
+#: views.py:612
 #, python-brace-format
 msgid "Older change log entries may have been purged (retention {days} days)"
 msgstr ""
 "Eski değişiklik günlüğü kayıtları silinmiş olabilir (saklama süresi {days} "
 "gün)"
 
-#: views.py:632
+#: views.py:619
 #, python-brace-format
 msgid "{count} change not yet recorded"
 msgid_plural "{count} changes not yet recorded"
 msgstr[0] "{count} değişiklik henüz kaydedilmedi"
 msgstr[1] "{count} değişiklik henüz kaydedilmedi"
 
-#: views.py:636
+#: views.py:623
 #, python-brace-format
 msgid "Undated events present ({count})"
 msgstr "Tarihsiz olaylar var ({count})"
 
-#: views.py:638
+#: views.py:625
 msgid "Never observed in inventory"
 msgstr "Envanterde hiç gözlemlenmedi"
 
-#: views.py:640
+#: views.py:627
 msgid "Changes made outside NetBox requests are not recorded"
 msgstr "NetBox istekleri dışında yapılan değişiklikler kaydedilmez"
 
-#: views.py:642
+#: views.py:629
 msgid "History may start before the first recorded event"
 msgstr "Geçmiş ilk kayıtlı olaydan önce başlamış olabilir"
 
-#: views.py:699
+#: views.py:686
 msgid "No owner recorded."
 msgstr "Kayıtlı sahip yok."
 
-#: views.py:700
+#: views.py:687
 msgid "No ownership period recorded."
 msgstr "Kayıtlı sahiplik dönemi yok."
 
-#: views.py:760
+#: views.py:746
 msgid "Uncertain"
 msgstr "Belirsiz"
 
-#: views.py:769 views.py:842 views.py:973 views.py:1019
+#: views.py:755 views.py:828 views.py:957 views.py:1009
 msgid "No history recorded for this address."
 msgstr "Bu adres için kayıtlı geçmiş yok."
 
-#: views.py:770
+#: views.py:756
 msgid "No matching asset found in the recorded history."
 msgstr "Kayıtlı geçmişte eşleşen varlık bulunamadı."
 
-#: views.py:905
+#: views.py:889
 #, python-brace-format
 msgid "{label}: {value}"
 msgstr "{label}: {value}"
 
-#: views.py:912
+#: views.py:896
 msgid "VRF scope"
 msgstr "VRF kapsamı"
 
-#: views.py:961
+#: views.py:945
 #, python-brace-format
 msgid "VRF scope: {vrf}"
 msgstr "VRF kapsamı: {vrf}"
 
-#: views.py:963
+#: views.py:947
 msgid "unavailable"
 msgstr "kullanılamıyor"
 
-#: views.py:974 views.py:1002
+#: views.py:958 views.py:992
 msgid "No events match the search."
 msgstr "Aramayla eşleşen olay yok."
 
-#: views.py:1118
+#: views.py:1108
 msgid "No source has a record of this address."
 msgstr "Hiçbir kaynakta bu adresin kaydı yok."
 
-#: views.py:1164
+#: views.py:1154
 msgid "Import queued as a background job."
 msgstr "İçe aktarma arka plan işi olarak kuyruğa alındı."
 
-#: views.py:1173
+#: views.py:1163
 #, python-brace-format
 msgid "Import failed: {error}"
 msgstr "İçe aktarma başarısız oldu: {error}"
 
-#: views.py:1181
+#: views.py:1171
 #, python-brace-format
 msgid "Imported {created} of {total} records."
 msgstr "{total} kaydın {created} tanesi içe aktarıldı."
+
+msgid "Viewing the addresses requires permission to view IP history events."
+msgstr "Adresleri görüntülemek için IP geçmişi olaylarını görüntüleme izni gerekir."

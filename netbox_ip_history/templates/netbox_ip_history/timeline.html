@@ -43,35 +43,28 @@ are collapsed. Tables are tables_context.TimelineTable / RecoveryTable rendered 
   {% else %}
     {% include 'netbox_ip_history/inc/applied_filters.html' %}
 
-    {% if search_error %}
-      <div class="alert alert-danger py-2" role="alert" id="timeline-search-error">
-        <i class="mdi mdi-alert-circle-outline" aria-hidden="true"></i> {{ search_error }}
-        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-bs-toggle="collapse" data-bs-target="#search-syntax-help" aria-controls="search-syntax-help">{% trans "Search syntax" %}</button>
-      </div>
-    {% endif %}
-
     {% if inv_ip and not searching %}
       {% include 'netbox_ip_history/inc/investigation.html' %}
     {% endif %}
 
-    {% if ip or searching %}
+    {% if ip or searching or search_error %}
       <div class="card" id="timeline-results" data-results>
         <h2 class="card-header">
           {% trans "Events" %} <span class="badge text-bg-secondary" id="timeline-total">{{ total }}</span>
-          <span class="text-secondary fw-normal small ms-2" id="timeline-stats">
+          {% if not search_error %}<span class="text-secondary fw-normal small ms-2" id="timeline-stats">
             {% blocktrans with count=source_count %}Sources: {{ count }}{% endblocktrans %}
             <span aria-hidden="true">·</span>
             {% blocktrans %}First seen:{% endblocktrans %} <span{% if first_seen %} title="{{ first_seen|date:'Y-m-d H:i:s T' }}"{% endif %}>{{ first_seen|date:"Y-m-d H:i"|placeholder }}</span>
             <span aria-hidden="true">·</span>
             {% blocktrans %}Last seen:{% endblocktrans %} <span{% if last_seen %} title="{{ last_seen|date:'Y-m-d H:i:s T' }}"{% endif %}>{{ last_seen|date:"Y-m-d H:i"|placeholder }}</span>
-          </span>
+          </span>{% endif %}
         </h2>
         <div class="table-responsive">
           {% render_table timeline_table 'inc/table.html' %}
         </div>
-        {% if searching %}{% include 'inc/paginator.html' with paginator=paginator page=page %}{% endif %}
+        {% if searching and paginator %}{% include 'inc/paginator.html' with paginator=paginator page=page %}{% endif %}
       </div>
-    {% elif not form.errors and not search_error %}
+    {% elif not form.errors %}
       <div class="card" id="timeline-empty">
         <div class="card-body text-secondary">
           <i class="mdi mdi-information-outline" aria-hidden="true"></i>

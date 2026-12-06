@@ -10,8 +10,9 @@
         <form method="post" action="{% url 'plugins:netbox_ip_history:importjob_rollback' pk=object.pk %}">
           {% csrf_token %}
           <p class="text-secondary">{% trans "Delete every event created by this import. The job record is kept for audit." %}</p>
+          {% trans "Delete all events created by this import?" as rollback_prompt %}
           <button type="submit" class="btn btn-outline-danger"
-                  onclick="return confirm('{% trans "Delete all events created by this import?" %}');">
+                  onclick="return confirm('{{ rollback_prompt|escapejs }}');">
             <i class="mdi mdi-undo-variant" aria-hidden="true"></i> {% trans "Roll back import" %}
           </button>
         </form>
