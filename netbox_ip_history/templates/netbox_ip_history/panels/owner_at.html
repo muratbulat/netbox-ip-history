@@ -1,0 +1,52 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n ip_history_ui %}
+{% comment %}
+Point-in-time ownership (views.investigation_context: inv_at_form, inv_at). Several candidates are listed, never
+reduced to one; "unknown" means no recorded evidence covers that time.
+{% endcomment %}
+{% block panel_content %}
+  <div class="card-body">
+    <form method="get" action="{{ inv_action }}" class="d-print-none" id="investigation-at-form">
+      {% for name, value in inv_hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
+      <label class="form-label" for="{{ inv_at_form.at.id_for_label }}">{{ inv_at_form.at.label }}</label>
+      <div class="input-group">
+        {{ inv_at_form.at }}
+        <button type="submit" class="btn btn-primary">
+          <i class="mdi mdi-magnify" aria-hidden="true"></i> {% trans "Look up" %}
+        </button>
+      </div>
+      {% for error in inv_at_form.at.errors %}<div class="invalid-feedback d-block" id="investigation-at-errors">{{ error }}</div>{% endfor %}
+      <div class="form-text">{{ inv_at_form.at.help_text }}</div>
+    </form>
+  </div>
+  {% if inv_at %}
+    <table class="table table-hover attr-table border-top" id="investigation-owner-at">
+      <tr>
+        <th scope="row">{% trans "Result" %}</th>
+        <td>
+          {% if inv_at.status == 'owner' %}{% state_badge inv_at.status_label 'green' %}{% elif inv_at.status == 'candidates' %}{% state_badge inv_at.status_label 'orange' %}{% else %}{% state_badge inv_at.status_label %}{% endif %}
+          <span class="text-secondary">{{ inv_at.at|date:"Y-m-d H:i" }}</span>
+          {% if inv_at.reason %}<div class="text-secondary small">{{ inv_at.reason }}</div>{% endif %}
+        </td>
+      </tr>
+      {% for row in inv_at.rows %}
+        <tr>
+          <th scope="row">{% if inv_at.rows|length > 1 %}{% trans "Candidate" %}{% else %}{% trans "Owner" %}{% endif %}</th>
+          <td>
+            {% if row.url %}<a href="{{ row.url }}">{{ row.name }}</a>{% else %}{{ row.name|default:"—" }}{% endif %}
+            <span class="text-secondary">{{ row.type }}{% if row.source %} · {{ row.source }}{% endif %}</span>
+            {% trans "Confidence" as confidence_title %}{% state_badge row.confidence_label 'secondary' confidence_title %}
+          </td>
+        </tr>
+      {% endfor %}
+      {% if inv_at.evidence %}
+        <tr>
+          <th scope="row">{% trans "Evidence" %}</th>
+          <td class="small">
+            {% for ref in inv_at.evidence %}{{ ref.event_type }} {{ ref.timestamp|date:"Y-m-d H:i" }}{% if not forloop.last %}; {% endif %}{% endfor %}
+          </td>
+        </tr>
+      {% endif %}
+    </table>
+  {% endif %}
+{% endblock panel_content %}

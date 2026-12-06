@@ -1,0 +1,19 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n %}
+{% comment %}Conflicts (contradicting evidence) and hints of the investigated address. Rendered only when any exist.{% endcomment %}
+{% block panel_content %}
+  <ul class="list-group list-group-flush" id="investigation-flags">
+    {% for item in inv_conflicts %}
+      <li class="list-group-item" data-code="{{ item.code }}">
+        <span class="badge bg-transparent text-body border border-2 border-danger"><i class="mdi mdi-alert-circle-outline text-danger" aria-hidden="true"></i> {% trans "Conflict" %}</span>
+        {{ item.detail }}
+      </li>
+    {% endfor %}
+    {% for item in inv_hints %}
+      <li class="list-group-item" data-code="{{ item.code }}">
+        <span class="badge bg-transparent text-body border border-2 border-secondary"><i class="mdi mdi-information-outline" aria-hidden="true"></i> {% trans "Hint" %}</span>
+        {{ item.detail }}
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock panel_content %}

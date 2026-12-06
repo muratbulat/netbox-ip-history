@@ -1,0 +1,15 @@
+{% comment %}
+Renders a netbox.ui layout (rows of columns of panels) on pages that are not object views, with the markup of
+NetBox's generic/object.html content block. Context: rows (an iterable of layout.Row).
+{% endcomment %}
+{% for row in rows %}
+  <div class="row">
+    {% for column in row %}
+      <div class="col-12 col-md{% if column.width %}-{{ column.width }}{% endif %}">
+        {% for panel in column %}
+          {% render panel %}
+        {% endfor %}
+      </div>
+    {% endfor %}
+  </div>
+{% endfor %}
