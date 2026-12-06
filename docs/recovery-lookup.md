@@ -1,9 +1,11 @@
 # Investigation and recovery lookup
 
-## Investigation card
+## Investigation
 
-The Timeline for one address (and the *IP History* tab of every NetBox IP address) starts with an
-**Investigation** card:
+The Timeline for one address shows a one-line **Investigation** summary above the results; *Details*
+opens its panels. The *IP History* tab of every NetBox IP address shows the same panels (*Current
+ownership*, *Conflicts and hints*, *Owner at a specific date*, *Data completeness*, *Previous and current
+owners*, *Ownership periods*) around the address's timeline:
 
 - the current owner and whether the IP address still exists in NetBox;
 - every historical owner, with former names (aliases) and whether it still exists;
@@ -12,7 +14,7 @@ The Timeline for one address (and the *IP History* tab of every NetBox IP addres
   is bounded by evidence, not known exactly;
 - conflicts and hints (see below), deletion evidence and data completeness.
 
-*Owner at* answers who held the address at a date and time. When the evidence does not identify one owner,
+*Owner at a specific date* answers who held the address at a date and time. When the evidence does not identify one owner,
 every candidate is listed with its evidence; missing evidence is reported as unknown.
 
 ![Investigation](assets/screenshots/investigation.png)
@@ -80,7 +82,7 @@ Confidence (strong, weak, low) is shown next to the class.
 
 ## Three investigations
 
-**An address used by several machines.** Search the address in Timeline mode, open the Investigation card:
+**An address used by several machines.** Search the address in Timeline mode and open the investigation details:
 it shows the current owner, the previous owners with their periods and the reuse count. Use *Owner at*, or
 the recovery lookup with a date, to see who held it at the time of an incident.
 

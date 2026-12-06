@@ -6,11 +6,11 @@ using only the fictional demonstration data described below (documentation addre
 
 | | |
 |---|---|
-| **Timeline and historical search** (`192.0.2.0/24`) ![Timeline](assets/screenshots/timeline.png) | **IP investigation**: current and previous owners, reuse, hints, periods ![Investigation](assets/screenshots/investigation.png) |
+| **Timeline and historical search** (`192.0.2.0/24`) ![Timeline](assets/screenshots/timeline.png) | **IP address *IP History* tab**: current ownership, hints, owner at a date, completeness, timeline, owners and periods (NetBox panels) ![Investigation](assets/screenshots/investigation.png) |
 | **Recovery lookup, IP → asset**: a deleted physical server at a chosen date ![Recovery IP](assets/screenshots/recovery-ip.png) | **Recovery lookup, asset → IP**: a renamed and deleted VM found by its former name ![Recovery asset](assets/screenshots/recovery-asset.png) |
-| **Historical asset**: names, identifiers and deletion of a VM that no longer exists ![Historical asset](assets/screenshots/historical-asset.png) | **Point in time**: who held the address on a given date ![Point in time](assets/screenshots/point-in-time.png) |
-| **Events** with free-text search ![Events](assets/screenshots/events.png) | **Source comparison**: NetBox and an imported IPAM side by side ![Source comparison](assets/screenshots/source-comparison.png) |
-| **Imported history**: a completed import job with audit hash and rollback ![Import](assets/screenshots/import-history.png) | **Conflict indicator**: a stale record in the legacy IPAM overlaps the NetBox owner (light theme) ![Light theme](assets/screenshots/light-theme.png) |
+| **Historical asset**: identity, name and status history, deletion and associated IP addresses of a server that no longer exists ![Historical asset](assets/screenshots/historical-asset.png) | **Point in time**: who held the address on a given date ![Point in time](assets/screenshots/point-in-time.png) |
+| **Events**: NetBox's quick search with the IP History query language ![Events](assets/screenshots/events.png) | **Source comparison**: NetBox and an imported IPAM side by side ![Source comparison](assets/screenshots/source-comparison.png) |
+| **Imported history**: a completed import job with audit hash and rollback ![Import](assets/screenshots/import-history.png) | **Conflict indicator**: investigation details on the Timeline; a stale legacy IPAM record overlaps the NetBox owner (light theme) ![Light theme](assets/screenshots/light-theme.png) |
 | **Dark theme**: recovery lookup across two VRFs ![Dark theme](assets/screenshots/dark-theme.png) | **Turkish**: recovery lookup by a former name ![Turkish](assets/screenshots/turkish-ui.png) |
 
 ## Demonstration data

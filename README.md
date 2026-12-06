@@ -38,6 +38,8 @@ before NetBox into one timeline.
   Infoblox NIOS and NetBox changelog exports; dry runs, duplicate detection and rollback.
 - **Free-text search**: addresses, subnets (CIDR), names, DNS names, MAC addresses and `field:value` queries
   across native and imported history, independent of NetBox's global search.
+- **Native NetBox interface**: NetBox tables, panels, layouts, tabs, filter badges and quick search, light and
+  dark mode, English and Turkish ([UI architecture](docs/ui-architecture.md)).
 - **REST API, CSV and JSON export**, **English and Turkish** user interface.
 
 ## Use cases
@@ -139,7 +141,8 @@ Other 4.7.x releases are inside the declared range but not tested in CI. See
   [Importing history](docs/history-import.md)
 - [Permissions](docs/permissions.md) · [Historical data integrity](docs/historical-data-integrity.md) ·
   [Repairing older history](docs/REPAIR.md)
-- [Screenshots and demo data](docs/screenshots.md) · [Changelog](CHANGELOG.md)
+- [Screenshots and demo data](docs/screenshots.md) · [UI architecture](docs/ui-architecture.md) ·
+  [Changelog](CHANGELOG.md)
 
 ## Development and testing
 
