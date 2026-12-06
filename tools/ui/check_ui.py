@@ -110,8 +110,9 @@ CHECK_JS = r"""
   const top = (el) => el ? Math.round(el.getBoundingClientRect().top + window.scrollY) : null;
   return {problems, distance: (h1 && row) ? top(row) - top(h1) : null,
           theme: document.documentElement.getAttribute('data-bs-theme'),
-          // NetBox hard-codes <html lang="en">: the language is read from the translated menu label.
-          lang: document.body.innerText.includes('IP Geçmişi') ? 'tr' : 'en',
+          // NetBox hard-codes <html lang="en">: the language is read from the translated menu label
+          // (textContent: the sidebar is collapsed on mobile).
+          lang: document.body.textContent.includes('IP Geçmişi') ? 'tr' : 'en',
           text: document.body.innerText};
 }
 """
@@ -163,6 +164,7 @@ def main():
     parser.add_argument("base")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--quick", action="store_true", help="1920x1080 only (en/tr x light/dark)")
+    parser.add_argument("--viewport", choices=list(VIEWPORTS), action="append", help="only these viewports")
     parser.add_argument("--admin", default="demo.admin")
     parser.add_argument("--viewer", default="demo.viewer")
     parser.add_argument("--password", default=os.environ.get("IPH_UI_PASSWORD"),
@@ -172,7 +174,7 @@ def main():
         parser.error("set IPH_UI_PASSWORD or pass --password")
     args.out.mkdir(parents=True, exist_ok=True)
 
-    viewports = ["1920"] if args.quick else list(VIEWPORTS)
+    viewports = args.viewport or (["1920"] if args.quick else list(VIEWPORTS))
     combos = [(vp, lang, mode) for vp in viewports for lang in ("en", "tr") for mode in ("light", "dark")]
     failures, metrics, admin_text = run(args.base, args.out, combos, args.admin, args.password, PAGES)
     viewer_pages = {name: PAGES[name] for name in VIEWER_HIDDEN}
