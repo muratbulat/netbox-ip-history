@@ -2,11 +2,12 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [1.3.0] - Unreleased
 
-Native NetBox user interface. Presentation only: no migrations, and no changes to models, stored records,
-services, parsers, search semantics, the REST API, permissions or settings. URLs and bookmarks are unchanged.
-See [docs/ui-architecture.md](docs/ui-architecture.md).
+Native NetBox user interface, and an identity-scoped address list for historical assets. No migrations, and no
+changes to models, stored records, parsers, search semantics, the REST API, permissions or settings. URLs and
+bookmarks are unchanged. Upgrading from 1.2.0 needs only the package update and a restart. See
+[docs/ui-architecture.md](docs/ui-architecture.md).
 
 ### Changed
 - Tables on the Timeline, the recovery lookup, the IP address *IP History* tab, Source Comparison, the import
@@ -24,7 +25,13 @@ See [docs/ui-architecture.md](docs/ui-architecture.md).
   - The investigation is a one-line summary whose panels open on request.
   - Structured filters and the VRF scope are removable filter badges in NetBox's markup.
   - Export is NetBox's *Export* dropdown (CSV, JSON).
-  - An invalid query is shown once, inline.
+  - An invalid query is reported as on the Events list: NetBox's error message, and the reason in the empty
+    results table.
+- The *Timeline* panel of the IP address tab names the VRF its history is scoped to.
+- The change-log part of a timeline is matched with one comparison per side of a change, whatever the number
+  of addresses (on a synthetic 1,000,000-row change log: 1.05 s for 1 or 50 addresses; before, 1.96 s for one
+  and one more condition group per address). Tied change-log entries are ordered by ID.
+- The import rollback confirmation escapes its translated prompt for JavaScript.
 - The menu has three groups: *Investigation* (Timeline, Source Comparison), *History* (Events, Assets) and
   *Import*.
 - State badges (evidence, confidence, presence, deletion, support level) are outline badges with at least
@@ -32,8 +39,15 @@ See [docs/ui-architecture.md](docs/ui-architecture.md).
 - All new text is translatable; the Turkish translation is complete.
 
 ### Added
-- *Associated IP addresses* on the asset page. It uses the recovery lookup for the asset's name, restricted
-  like the lookup itself, and says when the lookup's limits were reached.
+- *Associated IP addresses* on the asset page: the addresses the asset held, found by its persistent identity
+  (source, object type and object ID), never by name. Renamed and deleted assets keep their addresses;
+  assets that share or reuse a host name never borrow each other's; imported records, which carry no NetBox
+  object identity, are not attributed to an asset. Rows have the same evidence, confidence and presence as
+  the recovery lookup and use only the user's restricted history (`services.recovery.asset_addresses`).
+- `services.timeline.get_timelines()`: the timelines of several addresses read together (the same entries as
+  `get_timeline()` per address): one query per kind of record, and change-log entries not yet stored as events
+  are resolved in one batch. The asset page uses it instead of one timeline read per address.
+- CI tests the upgrade from both v1.1.1 and the current release v1.2.0.
 - `tools/ui/check_ui.py`: a Playwright browser check on demonstration data. It covers 4 viewports, English
   and Turkish, light and dark mode, and an administrator and a restricted user.
 

@@ -71,9 +71,9 @@ row, empty-state and spacing markup is NetBox's own.
 | Events | `ObjectListView` with `generic/object_list.html`, unchanged: NetBox's quick search (same `q`, read by the filterset with the IP History query language), Filters tab, saved filters, table configuration, HTMX paging, export through `RedactedExportMixin`, bulk delete. The template only adds a "Search syntax" button (`extra_controls`) and, above the list, the collapsed syntax help and the notice about change log entries not yet recorded. |
 | Assets, Import jobs, Sources | `ObjectListView`, stock template. |
 | Event, Import job, Source detail | `ObjectView` + `SimpleLayout` of `ObjectAttributesPanel`s, `ObjectsTablePanel`s, `JSONPanel`s and NetBox's tags and custom-field panels. |
-| Historical asset | `ObjectView` + `SimpleLayout`. Panels: historical identity, placement, identifiers, name history, inventory status history (each a `ContextTablePanel`), and associated IP addresses: the recovery lookup (asset to IP) filtered to this asset's rows, with a link to the full lookup. Read-only: no edit or delete actions. The title comes from the redacted record. |
-| IP address "IP History" tab | `ViewTab` + `register_model_view(IPAddress, "ip_history")`; `generic/object.html` with `ui.ip_tab_layout()`. Panels: current ownership, conflicts and hints, owner at a date, data completeness, the address timeline (`ContextTablePanel`, with a link to filter and export on the Timeline), owners, ownership periods. The tab has no badge, so no count is computed or exposed; `additional_permissions` makes the URL return 403 for users without the permission. |
-| Timeline | `generic/_base.html`, three modes from one URL. The search form sits at the top, followed by applied-filter badges in NetBox's markup (structured filters and VRF scope; "Clear all" keeps the address or search text). In IP mode, a one-line investigation summary comes next and its panels (`ui.investigation_layout()`) stay collapsed until asked for. The results card (`TimelineTable`, NetBox paginator in search mode) follows. Export is NetBox's purple dropdown (CSV, JSON). |
+| Historical asset | `ObjectView` + `SimpleLayout`. Panels: historical identity, placement, identifiers, name history, inventory status history (each a `ContextTablePanel`), and associated IP addresses: `services.recovery.asset_addresses()`, the addresses of this asset's persistent identity (never matched by name), in recovery-lookup rows, with a link to a recovery lookup for the asset's name (which can also list other assets of that name). Read-only: no edit or delete actions. The title comes from the redacted record. |
+| IP address "IP History" tab | `ViewTab` + `register_model_view(IPAddress, "ip_history")`; `generic/object.html` with `ui.ip_tab_layout()`. Panels: current ownership, conflicts and hints, owner at a date, data completeness, the address timeline (`ui.AddressTimelinePanel`, a `ContextTablePanel` whose title names the address's VRF, with a link to filter and export on the Timeline), owners, ownership periods. The tab has no badge, so no count is computed or exposed; `additional_permissions` makes the URL return 403 for users without the permission. |
+| Timeline | `generic/_base.html`, three modes from one URL. The search form sits at the top, followed by applied-filter badges in NetBox's markup (structured filters and VRF scope; "Clear all" keeps the address or search text). In IP mode, a one-line investigation summary comes next and its panels (`ui.investigation_layout()`) stay collapsed until asked for. The results card (`TimelineTable`, NetBox paginator in search mode) follows. Export is NetBox's purple dropdown (CSV, JSON). An invalid query is reported as on the Events list: NetBox's error message (`messages.error`) and the reason as the empty text of the results table. |
 | Recovery lookup (Timeline mode) | VRF context badges; the ambiguity alert; a results card with the "recorded history only" notice and `RecoveryTable`. Each row's evidence (names with evidence, identifiers, MAC addresses, placement, periods) is in a collapsed accordion item under the table, opened from the row. |
 | Source Comparison | NetBox input group form; `SourceComparisonTable` in a card whose header shows whether the address exists in NetBox. |
 | Import | NetBox fieldset rendering (`render_fieldset`). The dry run shows an attribute table (records, would be created, duplicates, errors), alerts for warnings, `ImportPreviewTable` and an error list. |
@@ -96,7 +96,7 @@ NetBox's sidebar highlights an item whose URL occurs in the page URL (`tests/tes
 | Item | Why it stays |
 |---|---|
 | Unified search form (`inc/search_form.html`) | The Timeline has two search directions (timeline search, recovery lookup) over one `q`, an optional point in time for the recovery lookup, and structured filters that apply to the merged native + imported timeline. NetBox has no component for this. The form uses NetBox input-group markup and NetBox buttons. |
-| `search_form.js` (25 lines) | Switches placeholder, date input, Filters button and help between the two modes without a reload. It is progressive: the server renders the same state for the submitted mode, so the page works without it. There is no inline script and no dependency. |
+| `search_form.js` (29 lines) | Switches placeholder, date input, Filters button and help between the two modes without a reload. It is progressive: the server renders the same state for the submitted mode, so the page works without it. It has no dependency, and the pages built in this refactor have no inline script (the import rollback button keeps its existing `confirm()` prompt, with the message JavaScript-escaped). |
 | Investigation summary line (`inc/investigation.html`) | Keeps the result table above the fold in IP mode while still showing the key facts (current owner, owners, reuse, conflicts, gaps). The panels under it are standard `netbox.ui` panels. |
 | `inc/applied_filters.html` | NetBox's applied-filter badge markup (about ten lines). Including NetBox's private `helpers/applied_filters.html` would make "Clear all" drop the address or search text. |
 | `inc/layout.html` | Renders a `netbox.ui` layout on pages that are not object views. It is the ten-line loop of `generic/object.html`, because NetBox has no public include for it. |
@@ -121,13 +121,23 @@ dark mode follow NetBox. Icons are Material Design Icons from NetBox.
   (`services.visibility`). Model tables keep `_RedactingTable`, and exports keep `RedactedExportMixin` and the
   Timeline's streaming export. Neither path changed.
 - No count, name or badge is computed outside the permission checks: the IP address tab has no badge, and the
-  asset page's associated addresses come from the same restricted recovery lookup that the user can run.
+  asset page's associated addresses use only the user's restricted events (see below).
 - Panel actions check permissions (`PanelAction.permissions`). `ContextLinkAction` only builds links to
   read-only pages, which check permissions themselves.
 - Actions of a `ContextTablePanel` see only `request`, `object` and `perms`, so their URL parameters are read
   from the object (the IP address; the asset's redacted name), never from other context.
-- The asset page's associated addresses come from the name-based recovery lookup, whose limits are shared by
-  similar names. When the lookup is truncated the panel says so and never claims there is no address.
+- The asset page's associated addresses are matched by the asset's identity: events of the asset's source whose
+  `owner_object_type` / `owner_object_id` are the asset's (indexed), from the user's restricted events, with
+  the same hidden-owner guard as the recovery lookup. Names are never used, so a shared or reused host name
+  cannot attach another asset's address, and imported records (no NetBox object identity) are never
+  attributed. The timelines of all addresses are read at once (`services.timeline.get_timelines()`, the same
+  entries as `get_timeline()`), so the panel costs a fixed number of queries. Beyond 50 addresses the panel
+  shows the first 50 and says the list is partial.
+- A user who may view history events but not the device or VM itself still sees that asset's recorded
+  addresses (history follows the event permission, as on the recovery lookup and the Events list); rows from
+  current provenance for hidden owners are dropped, and presence shows as unknown.
+- Addresses the asset held only in change-log entries not yet recorded as events (native tracking off, or a
+  pending backfill) are not listed until they are recorded; the IP address timeline still shows them.
 
 ## Testing
 

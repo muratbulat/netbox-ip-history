@@ -1,6 +1,6 @@
 # Installation
 
-The current release is **1.2.0**. Upgrading from 1.1.1 or earlier: read [Upgrading](#upgrading) first.
+The current release is **1.3.0**. Upgrading from 1.1.1 or earlier: read [Upgrading](#upgrading) first.
 
 Installing takes three steps: install the package into NetBox's virtual environment (from
 PyPI, GitHub or an offline copy), enable it in `configuration.py`, then migrate and restart.
@@ -17,7 +17,7 @@ echo netbox-ip-history >> /opt/netbox/local_requirements.txt
 ```
 
 Adding the plugin to `local_requirements.txt` makes NetBox's own `upgrade.sh` reinstall it
-whenever NetBox is upgraded. Pin a version (`netbox-ip-history==1.2.0`) if you want upgrades
+whenever NetBox is upgraded. Pin a version (`netbox-ip-history==1.3.0`) if you want upgrades
 to be deliberate.
 
 ### From GitHub
@@ -26,15 +26,15 @@ Install a release tag (or a branch such as `dev` to test unreleased changes):
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.2.0"
-echo "netbox-ip-history @ git+https://github.com/muratbulat/netbox-ip-history.git@v1.2.0" \
+pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.3.0"
+echo "netbox-ip-history @ git+https://github.com/muratbulat/netbox-ip-history.git@v1.3.0" \
     >> /opt/netbox/local_requirements.txt
 ```
 
 Or from a clone, for example to review the code first:
 
 ```shell
-git clone --branch v1.2.0 https://github.com/muratbulat/netbox-ip-history.git
+git clone --branch v1.3.0 https://github.com/muratbulat/netbox-ip-history.git
 source /opt/netbox/venv/bin/activate
 pip install ./netbox-ip-history
 ```
@@ -45,17 +45,17 @@ The plugin is a single pure-Python wheel with no dependencies of its own, so one
 enough. On a machine with internet access:
 
 ```shell
-pip download netbox-ip-history==1.2.0 --no-deps --only-binary=:all: -d netbox-ip-history-pkg
+pip download netbox-ip-history==1.3.0 --no-deps --only-binary=:all: -d netbox-ip-history-pkg
 sha256sum netbox-ip-history-pkg/*.whl   # optionally compare with the hash on pypi.org
 ```
 
-Copy `netbox_ip_history-1.2.0-py3-none-any.whl` to the NetBox host (e.g. into
+Copy `netbox_ip_history-1.3.0-py3-none-any.whl` to the NetBox host (e.g. into
 `/opt/netbox/plugins/`) and install it without contacting an index:
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install --no-index --no-deps /opt/netbox/plugins/netbox_ip_history-1.2.0-py3-none-any.whl
-echo /opt/netbox/plugins/netbox_ip_history-1.2.0-py3-none-any.whl >> /opt/netbox/local_requirements.txt
+pip install --no-index --no-deps /opt/netbox/plugins/netbox_ip_history-1.3.0-py3-none-any.whl
+echo /opt/netbox/plugins/netbox_ip_history-1.3.0-py3-none-any.whl >> /opt/netbox/local_requirements.txt
 ```
 
 Referencing the wheel file in `local_requirements.txt` lets `upgrade.sh` reinstall it without
@@ -119,7 +119,16 @@ later does not change the names stored with past events.
    sudo systemctl restart netbox netbox-rq
    ```
 
+### Upgrading from 1.2.0 to 1.3.0
+
+- No migrations and no data changes: install the new package, run `collectstatic` and restart NetBox and its
+  workers. To roll back, reinstall 1.2.0 the same way.
+- The menu is regrouped (*Investigation*, *History*, *Import*); every URL is unchanged.
+- The Events list uses NetBox's quick search; the query language is the same.
+
 ### Upgrading from 1.1.1 to 1.2.0
+
+Going from 1.1.1 (or earlier) straight to 1.3.0 follows these notes: migrations 0013–0015 apply the same way.
 
 - Back up the database first. To roll back, restore that backup and reinstall 1.1.1; never migrate the
   plugin to zero on an installation with history (that deletes its tables).
