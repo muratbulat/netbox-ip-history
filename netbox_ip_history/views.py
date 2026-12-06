@@ -32,7 +32,7 @@ from .jobs import ImportHistoryJobRunner
 from .models import GLOBAL_VRF, HistoricalAsset, HistoricalIPEvent, ImportJob, ImportSource
 from .services.coverage import ip_coverage
 from .services.import_service import ImportPermissionError, build_importer, rollback_job, run_import
-from .services.ownership import ownership
+from .services.ownership import MAX_LOOKUP_ADDRESSES, ownership
 from .services.query import QuerySyntaxError
 from .services.query import parse as parse_search
 from .services.timeline import (
@@ -495,7 +495,7 @@ class HistoricalAssetView(generic.ObjectView):
         bottom_panels=[
             ui.ContextTemplatePanel(
                 "netbox_ip_history/panels/lookup_truncated.html", require="asset_address_truncated",
-                title=_("Associated IP addresses may be incomplete"),
+                title=_("Associated IP addresses: partial list"),
             ),
             panels.ContextTablePanel(
                 "asset_address_table",
@@ -534,9 +534,6 @@ class HistoricalAssetView(generic.ObjectView):
         return {
             **super().get_extra_context(request, instance),
             "asset_title": instance.name,  # blank after redaction where the user may not see it
-            "asset_names": asset_names,
-            "asset_statuses": asset_statuses,
-            "asset_identifiers": asset_identifiers,
             "asset_identifier_table": tables_context.AssetIdentifierTable(
                 asset_identifiers, empty_text=_("No identifiers recorded.")
             ),
@@ -545,32 +542,25 @@ class HistoricalAssetView(generic.ObjectView):
                 asset_statuses, empty_text=_("No status changes recorded.")
             ),
             "asset_address_table": address_table,
-            "asset_address_truncated": getattr(address_table, "truncated", False),
+            "asset_address_truncated": address_table.truncated,
+            "address_limit": MAX_LOOKUP_ADDRESSES,
         }
 
 
 def asset_address_table(request, asset):
     """
-    The addresses this asset held, from the recovery lookup (asset -> IP direction) for the asset's own recorded
-    name, restricted to rows of this asset. Nothing is derived from the current inventory; a name the user may
-    not see (blank after redaction) is not looked up.
+    The addresses this asset held, by its persistent identity (services.recovery.asset_addresses): never by
+    name, so renamed and deleted assets keep theirs and assets sharing a host name never borrow each other's.
+    ``asset`` is the restricted, redacted instance of the page.
     """
-    if not asset.name:
-        return None
-    result = recovery_service().recovery_lookup(asset.name, request.user)
-    if result.get("kind") == "invalid":  # a name the lookup cannot take as one asset text (e.g. "a:b")
-        return None
-    rows = [
-        _row_presentation(row, n)
-        for n, row in enumerate((r for r in result.get("rows") or [] if r.get("asset_pk") == asset.pk), start=1)
-    ]
-    if result.get("truncated"):
-        # The name lookup hit its bounds (similar names share them): never claim there is nothing.
-        empty_text = _("The lookup for this name was truncated; open the recovery lookup for all matches.")
-    else:
+    result = recovery_service().asset_addresses(asset, request.user)
+    rows = [_row_presentation(row, n) for n, row in enumerate(result["rows"], start=1)]
+    if request.user.has_perm("netbox_ip_history.view_historicalipevent"):
         empty_text = _("No address recorded for this asset.")
+    else:
+        empty_text = _("Viewing the addresses requires permission to view IP history events.")
     table = tables_context.RecoveryTable(rows, empty_text=empty_text, exclude=("name", "type_label", "actions"))
-    table.truncated = bool(result.get("truncated"))
+    table.truncated = result["truncated"]
     return table
 
 
@@ -593,7 +583,6 @@ _OWNER_AT_REASONS = {
     "unknown": _("No recorded evidence covers that time."),
     "candidates": _("The recorded evidence does not identify a single owner; every candidate is listed."),
 }
-_NAME_EVIDENCE = tables_context.NAME_EVIDENCE
 _RECOVERY_TYPES = {"device": _("Device"), "virtual_machine": _("Virtual machine")}
 _RECOVERY_OWNERSHIP = {
     "confirmed": _("Confirmed"), "observed": _("Observed"), "inferred": _("Inferred"),
@@ -703,7 +692,6 @@ def investigation_context(request, ip, *, scope_vrf=None, vrf="") -> dict:
         "inv_expanded": owner_at is not None or bool(at_form.errors),
         "inv_ip": ip,
         "inv_owners": owners,
-        "inv_periods": periods,
         "inv_current": current,
         "inv_current_url": _object_url(current["owner_object_type"], current["owner_object_id"]) if current else "",
         "inv_live": data["current"],
@@ -757,7 +745,7 @@ def _row_presentation(row, n) -> dict:
         "confidence_label": _CONFIDENCE.get(row.get("confidence"), row.get("confidence") or ""),
         "confidence_color": _CONFIDENCE_COLORS.get(row.get("confidence"), "secondary"),
         "name_rows": [
-            {**name, "label": _NAME_EVIDENCE.get(name.get("evidence"), _("Uncertain")),
+            {**name, "label": tables_context.NAME_EVIDENCE.get(name.get("evidence"), _("Uncertain")),
              "confirmed": name.get("evidence") == "change"}
             for name in _parse_times(row.get("names") or [], "first_seen", "last_seen")
         ],
@@ -841,8 +829,6 @@ class IPAddressHistoryView(generic.ObjectView):
             "timeline_table": tables_context.TimelineTable(
                 events, empty_text=_("No history recorded for this address.")
             ),
-            "vrf": instance.vrf.name if instance.vrf else GLOBAL_VRF,
-            "vrf_id": instance.vrf_id,
             **investigation,
         }
 
@@ -984,7 +970,13 @@ class TimelineView(PermissionRequiredView):
             try:
                 queryset = search_events(query, user=request.user, **kwargs)
             except QuerySyntaxError as exc:
-                context["search_error"] = _("Invalid search query: {error}").format(error=" ".join(exc.messages))
+                # As on the Events list: NetBox's error message, and the reason in the (empty) results table.
+                error = _("Invalid search query: {error}").format(error=" ".join(exc.messages))
+                messages.error(request, error)
+                context.update(
+                    ip=ip, search_error=error, total=0, source_count=0, first_seen=None,
+                    last_seen=None, timeline_table=tables_context.TimelineTable([], show_ip=True, empty_text=error),
+                )
                 return render(request, self.template_name, context)
             if export in ("csv", "json"):
                 return self._stream_export(queryset, export, user=request.user)
@@ -1129,7 +1121,7 @@ class SourceSupportView(PermissionRequiredView):
         return render(
             request,
             "netbox_ip_history/source_support.html",
-            {"matrix": matrix, "support_table": tables_context.SupportMatrixTable(matrix)},
+            {"support_table": tables_context.SupportMatrixTable(matrix)},
         )
 
 

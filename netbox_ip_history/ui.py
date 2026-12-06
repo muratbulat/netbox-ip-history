@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 from netbox.ui import actions, layout, panels
 
 __all__ = (
+    "AddressTimelinePanel",
     "ContextLinkAction",
     "ContextTemplatePanel",
     "investigation_layout",
@@ -51,6 +52,20 @@ class ContextTemplatePanel(panels.TemplatePanel):
 
     def should_render(self, context):
         return not self.require or bool(context.get(self.require))
+
+
+class AddressTimelinePanel(panels.ContextTablePanel):
+    """The address timeline on the IP address tab; its title names the address's VRF (the history is scoped to it)."""
+
+    def get_context(self, context):
+        ctx = super().get_context(context)
+        obj = ctx.get("object")
+        if obj is not None:
+            vrf = obj.vrf
+            # As NetBox names the VRF on the address page itself (its breadcrumb): "name (RD)".
+            label = str(vrf) if vrf is not None else _("Global")
+            ctx["title"] = _("Timeline ({vrf})").format(vrf=label)
+        return ctx
 
 
 def _ip(context):
@@ -125,7 +140,7 @@ def ip_tab_layout():
         layout.Row(
             layout.Column(
                 # A ContextTablePanel's actions see only request/object/perms: parameters come from the IP address.
-                panels.ContextTablePanel(
+                AddressTimelinePanel(
                     "timeline_table",
                     title=_("Timeline"),
                     actions=[

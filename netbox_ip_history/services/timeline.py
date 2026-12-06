@@ -12,8 +12,10 @@ from collections.abc import Iterable
 from typing import Any
 
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Count, Q
+from django.db.models import CharField, Count, F, Func, Q, Value
+from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Lower
+from django.db.models.lookups import In
 
 from ..choices import EventTypeChoices, EvidenceChoices, SourceTypeChoices
 from ..models import GLOBAL_VRF, HistoricalIPEvent
@@ -752,6 +754,25 @@ def _entry_from_event(event: HistoricalIPEvent) -> dict[str, Any]:
     }
 
 
+def _host_part(expression):
+    return Func(expression, Value("/"), Value(1), function="split_part", output_field=CharField())
+
+
+def _ip_change_q(canonical_ips) -> Q:
+    """
+    Exact-or-"<ip>/" prefix match of ipaddress changes in SQL; the canonical comparison is authoritative.
+
+    The host part (before "/") of each side is compared with the whole list at once, so the cost per change row
+    does not grow with the number of addresses (one OR group per address did).
+    """
+    ips = list(canonical_ips)
+    return (
+        Q(In(_host_part(KeyTextTransform("address", "postchange_data")), ips))
+        | Q(In(_host_part(KeyTextTransform("address", "prechange_data")), ips))
+        | Q(In(_host_part(F("object_repr")), ips))
+    )
+
+
 def native_events(ip_address, user=None, date_from=None, date_to=None, username="", exclude_pks=()):
     """
     Timeline entries read live from core.ObjectChange for an IP, covering changes made before
@@ -767,11 +788,8 @@ def native_events(ip_address, user=None, date_from=None, date_to=None, username=
         return []
 
     queryset = ObjectChange.objects.all() if user is None else ObjectChange.objects.restrict(user, "view")
-    # Exact-or-"<ip>/" prefix match in SQL; the canonical comparison below is authoritative.
-    ip_filter = Q()
-    for field in ("postchange_data__address", "prechange_data__address", "object_repr"):
-        ip_filter |= Q(**{field: canonical_ip}) | Q(**{f"{field}__startswith": f"{canonical_ip}/"})
-    queryset = queryset.filter(changed_object_type__model="ipaddress").filter(ip_filter).order_by("-time")
+    queryset = queryset.filter(changed_object_type__model="ipaddress").filter(_ip_change_q([canonical_ip]))
+    queryset = queryset.order_by("-time", "-pk")
     if date_from:
         queryset = queryset.filter(time__date__gte=date_from)
     if date_to:
@@ -784,6 +802,15 @@ def native_events(ip_address, user=None, date_from=None, date_to=None, username=
     # A change belongs to this address if either side names it: an address change (OP-03) is a
     # departure from the old address as well as an arrival at the new one.
     changes = [c for c in queryset if canonical_ip in _change_hosts(c)]
+    return _native_entries(changes, {canonical_ip}, user)
+
+
+def _native_entries(changes, wanted: set[str], user, excluded: dict[str, set[int]] | None = None) -> list[dict]:
+    """
+    Timeline entries of ``changes`` for the addresses in ``wanted`` (each entry names its address). ``excluded``
+    maps an address to change ids already stored as events for it. Objects are resolved in one batch; each
+    object's state is resolved on its own, so the entries of one address do not depend on the other changes.
+    """
     lookup = ObjectLookup(
         (payload for change in changes for payload in (change.prechange_data, change.postchange_data)),
         interfaces=False,
@@ -792,7 +819,8 @@ def native_events(ip_address, user=None, date_from=None, date_to=None, username=
     entries, current_details = [], []
     for change in changes:
         for _suffix, fields, payload, identity in describe_facts(change, lookup, resolver):
-            if fields["ip_address"] != canonical_ip:
+            ip = fields["ip_address"]
+            if ip not in wanted or (excluded and change.pk in excluded.get(ip, ())):
                 continue
             current_details.append(identity["current_details"] if identity else {})
             vrf = payload.get("vrf") if isinstance(payload, dict) else None
@@ -806,7 +834,7 @@ def native_events(ip_address, user=None, date_from=None, date_to=None, username=
                 "color": EventTypeChoices.colors.get(fields["event_type"]),
                 "source": "NetBox",
                 "native": True,
-                "ip_address": canonical_ip,
+                "ip_address": ip,
                 "vrf": fields["vrf_name"] or GLOBAL_VRF,
                 "vrf_id": _payload_int(vrf),
                 "vrf_rd": "",
@@ -926,6 +954,58 @@ def get_timeline(
     _flag_ambiguous_vrfs(entries)
     entries.sort(key=lambda entry: entry["timestamp"], reverse=not oldest_first)
     return entries
+
+
+def get_timelines(ip_addresses, user=None) -> dict[str, list[dict[str, Any]]]:
+    """
+    ``get_timeline(ip, user=user, oldest_first=True)`` of several addresses at once, keyed by canonical
+    address (invalid addresses are skipped). The same entries, read with one query per kind of record
+    (stored events, already stored change ids, change log) for all addresses instead of one set per address.
+    """
+    from core.models import ObjectChange
+
+    canonical = []
+    for ip_address in ip_addresses:
+        try:
+            canonical.append(normalize_ip(ip_address)[0])
+        except RecordError:
+            continue
+    canonical = list(dict.fromkeys(canonical))
+    timelines: dict[str, list[dict[str, Any]]] = {ip: [] for ip in canonical}
+    if not canonical:
+        return timelines
+
+    queryset = HistoricalIPEvent.objects.all() if user is None else HistoricalIPEvent.objects.restrict(user, "view")
+    events = list(filter_events(queryset.filter(ip_address__in=canonical).select_related("source"), user=user))
+    entries = _stored_entries(events, user)
+
+    if user is None or user.has_perm("core.view_objectchange"):
+        recorded: dict[str, set[int]] = {}
+        for ip, record_id in HistoricalIPEvent.objects.filter(
+            ip_address__in=canonical, source__source_type=SourceTypeChoices.NETBOX
+        ).values_list("ip_address", "source_record_id"):
+            if str(record_id).isdigit():
+                recorded.setdefault(ip, set()).add(int(record_id))
+        changes_qs = ObjectChange.objects.all() if user is None else ObjectChange.objects.restrict(user, "view")
+        changes_qs = changes_qs.filter(changed_object_type__model="ipaddress").filter(_ip_change_q(canonical))
+        wanted = set(canonical)
+        # Changes already stored for every address they name are skipped before any resolution.
+        changes = [
+            change for change in changes_qs.order_by("-time", "-pk")
+            if (hosts := _change_hosts(change) & wanted) and any(change.pk not in recorded.get(h, ()) for h in hosts)
+        ]
+        entries.extend(_native_entries(changes, wanted, user, excluded=recorded))
+
+    _flag_ambiguous_vrfs(entries)
+    entries.sort(key=lambda entry: entry["timestamp"])
+    for entry in entries:
+        key = entry["ip_address"]
+        if key not in timelines:
+            # Stored addresses come back in PostgreSQL's text form, which can differ from Python's canonical form
+            # (IPv4-mapped IPv6 on Python < 3.13: "::ffff:192.0.2.1" vs "::ffff:c000:201").
+            key = normalize_ip(key)[0]
+        timelines[key].append(entry)
+    return timelines
 
 
 def filter_events(

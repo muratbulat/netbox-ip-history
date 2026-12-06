@@ -1,9 +1,9 @@
 {% extends 'ui/panels/_base.html' %}
 {% load i18n %}
-{% comment %}Shown on the asset page when the name lookup behind "Associated IP addresses" reached its bounds.{% endcomment %}
+{% comment %}Shown on the asset page when the asset held more addresses than the panel lists.{% endcomment %}
 {% block panel_content %}
   <div class="card-body py-2 small" id="asset-addresses-truncated" role="status">
     <i class="mdi mdi-alert-outline text-warning" aria-hidden="true"></i>
-    {% trans "Similar asset names share the lookup's limits, so this list may be incomplete. Open the recovery lookup for all matches." %}
+    {% blocktrans with limit=address_limit %}This asset held more addresses than are listed here; the first {{ limit }} in address order are shown.{% endblocktrans %}
   </div>
 {% endblock panel_content %}
