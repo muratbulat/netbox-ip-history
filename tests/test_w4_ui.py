@@ -74,8 +74,9 @@ class UITestCase(TestCase):
         self.user.save()
 
     def investigation(self, response):
+        """The investigation panels (Timeline: under the summary card; IP address tab: in the page layout)."""
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'id="investigation"')
+        self.assertContains(response, 'id="investigation-ownership"')
         return response.context
 
 
@@ -98,8 +99,9 @@ class ScenarioAUITests(UITestCase):
         self.assertEqual([c["code"] for c in context["inv_hints"]], ["previous_owner_present"])
         self.assertEqual(context["inv_conflicts"], [])
         self.assertContains(response, "2 historical owners")
-        self.assertContains(response, "Hint:")
-        self.assertNotContains(response, "Conflict:")
+        self.assertContains(response, 'data-code="previous_owner_present"')
+        self.assertContains(response, "Hint</span>")
+        self.assertNotContains(response, "Conflict</span>")
         self.assertContains(response, "vm-a")
         self.assertContains(response, "Previous")
         self.assertContains(response, 'id="investigation-periods"')
@@ -113,7 +115,7 @@ class ScenarioAUITests(UITestCase):
 
     def test_search_mode_has_no_card(self):
         response = self.client.get(timeline_url(), {"q": "vm-a"})
-        self.assertNotContains(response, 'id="investigation"')
+        self.assertNotContains(response, 'id="investigation')
 
     def test_no_new_menu_entries(self):
         from netbox_ip_history.navigation import menu
@@ -262,7 +264,7 @@ class ScenarioCUITests(UITestCase):
         self.assertIsNone(response.context["lookup"])
 
     def test_lookup_page_has_no_investigation_card(self):
-        self.assertNotContains(self.lookup("vm-backup"), 'id="investigation"')
+        self.assertNotContains(self.lookup("vm-backup"), 'id="investigation')
 
 
 class PointInTimeUITests(UITestCase):
@@ -376,7 +378,7 @@ class VRFScopingTests(UITestCase):
 
     def test_unknown_vrf_id_shows_no_card(self):
         response = self.client.get(timeline_url(), {"ip": "192.0.2.50", "vrf_id": 999999})
-        self.assertNotContains(response, 'id="investigation"')
+        self.assertNotContains(response, 'id="investigation')
 
 
 class RestrictedUserUITests(GrantMixin, TestCase):

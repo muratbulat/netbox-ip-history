@@ -70,12 +70,13 @@ class VrfScopeIndicatorTests(Fixture, NetBoxTestCase):
 
     def test_active_scope_is_shown_with_a_remove_link(self):
         response = self.client.get(ui("timeline"), {"ip": IP, "vrf_id": self.vrf_a.pk})
-        self.assertContains(response, 'id="timeline-vrf-scope"')
-        self.assertContains(response, f'href="?ip={IP}"')
+        # A NetBox applied-filter badge whose link drops only the scope.
+        self.assertContains(response, f"VRF scope: {self.vrf_a.name}")
+        self.assertContains(response, f'href="{ui("timeline")}?ip={IP}"')
 
     def test_no_scope_indicator_without_vrf_id(self):
         response = self.client.get(ui("timeline"), {"ip": IP})
-        self.assertNotContains(response, 'id="timeline-vrf-scope"')
+        self.assertNotContains(response, "VRF scope")
 
     def test_unknown_vrf_id_export_is_an_empty_export(self):
         csv_response = self.client.get(ui("timeline"), {"ip": IP, "vrf_id": "999999", "export": "csv"})

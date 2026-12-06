@@ -1,8 +1,8 @@
 {% load i18n %}
 {% comment %}
-Investigation card for one address (Timeline IP mode and the IP address tab). Everything comes from
-investigation_context() in views.py: ownership() and ip_coverage() as the requesting user may see them.
-Context: inv_* keys.
+Investigation of one address on the Timeline (IP mode): a one-line summary that stays above the results, and the
+investigation panels (ui.investigation_layout) collapsed under it. Context: inv_* keys of
+views.investigation_context (already restricted to what the user may see).
 {% endcomment %}
 <div class="card mb-3" id="investigation">
   <div class="card-header d-flex flex-wrap align-items-center gap-2">
@@ -18,179 +18,20 @@ Context: inv_* keys.
       {% else %}
         <span class="text-secondary">{% trans "Not assigned in NetBox" %}</span>
       {% endif %}
-      <span class="text-secondary">|</span>
+      <span class="text-secondary" aria-hidden="true">·</span>
       {% blocktrans trimmed count counter=inv_owners|length %}{{ counter }} historical owner{% plural %}{{ counter }} historical owners{% endblocktrans %}
-      {% if inv_reuse_times %}<span class="text-secondary">|</span> {% blocktrans trimmed with count=inv_reuse_times %}reused {{ count }}×{% endblocktrans %}{% endif %}
-      {% if inv_conflicts %}<span class="text-secondary">|</span> <span class="text-danger">{% blocktrans trimmed count counter=inv_conflicts|length %}{{ counter }} conflict{% plural %}{{ counter }} conflicts{% endblocktrans %}</span>{% endif %}
-      {% if inv_hints %}<span class="text-secondary">|</span> {% blocktrans trimmed count counter=inv_hints|length %}{{ counter }} hint{% plural %}{{ counter }} hints{% endblocktrans %}{% endif %}
+      {% if inv_reuse_times %}<span class="text-secondary" aria-hidden="true">·</span> {% blocktrans trimmed with count=inv_reuse_times %}reused {{ count }}×{% endblocktrans %}{% endif %}
+      {% if inv_conflicts %}<span class="text-secondary" aria-hidden="true">·</span> <span class="text-danger">{% blocktrans trimmed count counter=inv_conflicts|length %}{{ counter }} conflict{% plural %}{{ counter }} conflicts{% endblocktrans %}</span>{% endif %}
+      {% if inv_hints %}<span class="text-secondary" aria-hidden="true">·</span> {% blocktrans trimmed count counter=inv_hints|length %}{{ counter }} hint{% plural %}{{ counter }} hints{% endblocktrans %}{% endif %}
+      {% if inv_coverage_labels %}<span class="text-secondary" aria-hidden="true">·</span> <span class="text-warning-emphasis">{% blocktrans trimmed count counter=inv_coverage_labels|length %}{{ counter }} data gap{% plural %}{{ counter }} data gaps{% endblocktrans %}</span>{% endif %}
     </div>
     <button type="button" class="btn btn-sm btn-outline-secondary ms-auto d-print-none" id="investigation-toggle"
             data-bs-toggle="collapse" data-bs-target="#investigation-details"
-            aria-expanded="{% if inv_at or inv_at_form.at.errors %}true{% else %}false{% endif %}" aria-controls="investigation-details">
+            aria-expanded="{% if inv_expanded %}true{% else %}false{% endif %}" aria-controls="investigation-details">
       <i class="mdi mdi-chevron-down" aria-hidden="true"></i> {% trans "Details" %}
     </button>
   </div>
-  <div class="collapse{% if inv_at or inv_at_form.at.errors %} show{% endif %}" id="investigation-details">
-  <div class="card-body py-2 border-bottom">
-    <form method="get" action="{{ inv_action }}" class="d-flex flex-wrap align-items-center gap-2 d-print-none" id="investigation-at-form">
-      {% for name, value in inv_hidden %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
-      <label class="form-label mb-0 text-nowrap" for="{{ inv_at_form.at.id_for_label }}">{% trans "Owner at" %}</label>
-      {{ inv_at_form.at }}
-      <button type="submit" class="btn btn-sm btn-primary">{% trans "Look up" %}</button>
-    </form>
-  </div>
-  {% if inv_at_form.at.errors %}
-    <div class="card-body py-2 pb-0" id="investigation-at-errors">
-      {% for error in inv_at_form.at.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
-    </div>
-  {% endif %}
-  {% if inv_at %}
-    <div class="card-body py-2 border-bottom" id="investigation-owner-at">
-      <strong>{% blocktrans trimmed with at=inv_at.at|date:"Y-m-d H:i" %}Owner at {{ at }}{% endblocktrans %}:</strong>
-      <span class="badge text-bg-{% if inv_at.status == 'owner' %}success{% elif inv_at.status == 'candidates' %}warning{% else %}secondary{% endif %}">{{ inv_at.status_label }}</span>
-      {% if inv_at.reason %}<span class="text-secondary">{{ inv_at.reason }}</span>{% endif %}
-      {% if inv_at.rows %}
-        <ul class="mb-0 mt-1 ps-3">
-          {% for row in inv_at.rows %}
-            <li>
-              {% if row.url %}<a href="{{ row.url }}">{{ row.name }}</a>{% else %}{{ row.name|default:"—" }}{% endif %}
-              <span class="text-secondary">{{ row.type }}{% if row.source %} · {{ row.source }}{% endif %} · {% trans "Confidence" %}: {{ row.confidence_label }}</span>
-            </li>
-          {% endfor %}
-        </ul>
-      {% endif %}
-      {% if inv_at.evidence %}
-        <div class="text-secondary small mt-1">
-          {% trans "Evidence" %}:
-          {% for ref in inv_at.evidence %}{{ ref.event_type }} {{ ref.timestamp|date:"Y-m-d H:i" }}{% if not forloop.last %}; {% endif %}{% endfor %}
-        </div>
-      {% endif %}
-    </div>
-  {% endif %}
-  <table class="table table-sm attr-table mb-0">
-    <tr>
-      <th scope="row">{% trans "Current owner" %}</th>
-      <td>
-        {% if inv_current %}
-          {% if inv_current.owner_name %}
-            {% if inv_current_url %}<a href="{{ inv_current_url }}">{{ inv_current.owner_name }}</a>{% else %}{{ inv_current.owner_name }}{% endif %}
-            <span class="text-secondary">{{ inv_current.owner_type }}{% if inv_current.interface %} · {{ inv_current.interface }}{% endif %}</span>
-          {% else %}
-            <span class="text-secondary">{% trans "Assigned to an object you cannot view" %}</span>
-          {% endif %}
-        {% else %}
-          <span class="text-secondary">{% trans "Not assigned in NetBox" %}</span>
-        {% endif %}
-      </td>
-    </tr>
-    <tr>
-      <th scope="row">{% trans "Inventory" %}</th>
-      <td>
-        {% if inv_live %}
-          {% trans "IP address exists in NetBox" %}
-        {% else %}
-          {% trans "No visible IP address object in NetBox" %}
-        {% endif %}
-        {% for owner in inv_deleted %}
-          <div>{% blocktrans trimmed with name=owner.name time=owner.deleted.time|date:"Y-m-d H:i" by=owner.deleted.by|default:"—" %}{{ name }} deleted {{ time }} by {{ by }}{% endblocktrans %}</div>
-        {% empty %}
-          {% for period in inv_deleted_periods %}
-            <div>{% blocktrans trimmed with name=period.owner_name time=period.end|date:"Y-m-d H:i" %}{{ name }}: deleted {{ time }} (from address history){% endblocktrans %}</div>
-          {% endfor %}
-        {% endfor %}
-      </td>
-    </tr>
-    <tr>
-      <th scope="row">{% trans "Owners" %}</th>
-      <td>
-        {% blocktrans trimmed count counter=inv_owners|length %}{{ counter }} historical owner{% plural %}{{ counter }} historical owners{% endblocktrans %}
-        {% if inv_reuse_times %}· {% blocktrans trimmed with count=inv_reuse_times %}reused {{ count }}×{% endblocktrans %}{% endif %}
-      </td>
-    </tr>
-    {% if inv_conflicts or inv_hints %}
-      <tr>
-        <th scope="row">{% trans "Attention" %}</th>
-        <td id="investigation-flags">
-          {% for item in inv_conflicts %}
-            <div class="text-danger" data-code="{{ item.code }}"><i class="mdi mdi-alert-circle-outline" aria-hidden="true"></i> <strong>{% trans "Conflict" %}:</strong> {{ item.detail }}</div>
-          {% endfor %}
-          {% for item in inv_hints %}
-            <div class="text-secondary" data-code="{{ item.code }}"><i class="mdi mdi-information-outline" aria-hidden="true"></i> <strong>{% trans "Hint" %}:</strong> {{ item.detail }}</div>
-          {% endfor %}
-        </td>
-      </tr>
-    {% endif %}
-    <tr>
-      <th scope="row">{% trans "Data completeness" %}</th>
-      <td id="investigation-coverage">
-        {% for label in inv_coverage_labels %}
-          <div><i class="mdi mdi-alert-outline text-warning" aria-hidden="true"></i> {{ label }}</div>
-        {% empty %}
-          <span class="text-secondary">{% trans "No known gaps" %}</span>
-        {% endfor %}
-      </td>
-    </tr>
-  </table>
-  {% if inv_owners %}
-    <div class="table-responsive border-top">
-      <table class="table table-sm align-middle mb-0" id="investigation-owners">
-        <thead>
-          <tr>
-            <th>{% trans "Owner" %}</th><th>{% trans "Type" %}</th><th>{% trans "Original name" %}</th>
-            <th>{% trans "Aliases" %}</th><th>{% trans "Status" %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for owner in inv_owners %}
-            <tr>
-              <td>{% if owner.url %}<a href="{{ owner.url }}">{{ owner.name }}</a>{% else %}{{ owner.name }}{% endif %}</td>
-              <td>{{ owner.type|placeholder }}</td>
-              <td>{{ owner.original_name|placeholder }}</td>
-              <td>{{ owner.aliases|join:", "|placeholder }}</td>
-              <td>
-                {% if owner.open %}{% trans "Current" %}{% else %}{% trans "Previous" %}{% endif %}
-                {% if owner.present is False %}<span class="text-secondary">· {% trans "no longer exists" %}</span>{% endif %}
-                {% if owner.deleted %}<span class="text-secondary">· {% trans "deleted" %} {{ owner.deleted.time|date:"Y-m-d" }}</span>{% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="table-responsive border-top">
-      <table class="table table-sm align-middle mb-0" id="investigation-periods">
-        <thead>
-          <tr>
-            <th>{% trans "Owner" %}</th><th>{% trans "Interface" %}</th><th>{% trans "From" %}</th>
-            <th>{% trans "To" %}</th><th>{% trans "End reason" %}</th><th>{% trans "Confidence" %}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for period in inv_periods %}
-            <tr>
-              <td>{{ period.owner_name|default:"—" }}</td>
-              <td>{{ period.interface|placeholder }}</td>
-              <td class="text-nowrap">
-                {% if not period.start_exact %}<span title="{% trans 'The assignment began at or before this time.' %}">≤</span>{% endif %}
-                {{ period.start|date:"Y-m-d H:i" }}
-                {% if period.start_counterpart_ip %}<span class="text-secondary">({% blocktrans with ip=period.start_counterpart_ip %}from {{ ip }}{% endblocktrans %})</span>{% endif %}
-              </td>
-              <td class="text-nowrap">
-                {% if period.end %}
-                  {% if not period.end_exact %}<span title="{% trans 'The release happened at or before this time.' %}">≤</span>{% endif %}
-                  {{ period.end|date:"Y-m-d H:i" }}
-                {% else %}{% trans "ongoing" %}{% endif %}
-              </td>
-              <td>
-                {{ period.end_reason_label|placeholder }}
-                {% if period.end_counterpart_ip %}<span class="text-secondary">({% blocktrans with ip=period.end_counterpart_ip %}to {{ ip }}{% endblocktrans %})</span>{% endif %}
-              </td>
-              <td><span class="badge text-bg-{{ period.confidence_color }}">{{ period.confidence_label }}</span></td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% endif %}
-  </div>
+</div>
+<div class="collapse{% if inv_expanded %} show{% endif %}" id="investigation-details">
+  {% include 'netbox_ip_history/inc/layout.html' with rows=inv_layout %}
 </div>

@@ -213,7 +213,7 @@ class FilterTests(UITestCase):
 
     def test_vrf_scope_badge_and_exports_still_work(self):
         response = self.client.get(TIMELINE, {"ip": "198.51.100.5", "vrf_id": "999999"})
-        self.assertContains(response, 'id="timeline-vrf-scope"')
+        self.assertContains(response, "VRF scope: unavailable")
         response = self.client.get(TIMELINE, {"ip": "198.51.100.5"})
         self.assertContains(response, "export=csv")
         self.assertContains(response, "export=json")
@@ -239,13 +239,16 @@ class StatsTests(UITestCase):
     def test_one_compact_line_with_full_timestamps_in_titles(self):
         response = self.client.get(TIMELINE, {"ip": "198.51.100.20"})
         html = response.content.decode()
-        line = html[html.index('id="timeline-stats"'):].split("</div>", 1)[0]
-        for text in ("Events", "Sources", "First seen", "Last seen", "2026-03-01 10:00", "2026-03-05 12:30"):
+        header = html[html.index('id="timeline-results"'):].split("</h2>", 1)[0]
+        self.assertIn('id="timeline-total">2</span>', header)
+        line = header[header.index('id="timeline-stats"'):]
+        for text in ("Sources", "First seen", "Last seen", "2026-03-01 10:00", "2026-03-05 12:30"):
             self.assertIn(text, line)
         self.assertIn('title="2026-03-01 10:00:00', line)
         self.assertNotIn("h2 mb-0", html)  # the four statistic cards are gone
         self.assertNotIn("card card-body", html)
-        self.assertNotIn('<h2 class="card-header">', html)
+        # The statistics are part of the results card header (NetBox card markup), not cards of their own.
+        self.assertEqual(html.count('id="timeline-stats"'), 1)
 
     def test_search_results_show_the_same_line(self):
         response = self.client.get(TIMELINE, {"q": "host"})
@@ -320,11 +323,13 @@ class RecoveryResultTests(UITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(fake.calls[0]["text"], "192.0.2.10")
         self.assertEqual(html.count('id="recovery-table"'), 1)
-        self.assertIn('class="table table-hover align-middle mb-0"', html)
+        # One NetBox table (BaseTable rendered with inc/table.html), not orderable.
+        self.assertIn('<table class="table table-hover object-list" id="recovery-rows">', html)
         for header in ("IP address", "Asset name", "Type", "VRF", "Cluster", "Ownership period", "Inventory status",
                        "Evidence"):
-            self.assertIn(f"<th>{header}</th>", html)
-        self.assertIn('<th class="text-end">Actions</th>', html)
+            self.assertRegex(html, rf"<th[^>]*>{header}</th>")
+        self.assertNotIn("?sort=", html)
+        self.assertEqual(html.count('data-bs-target="#recovery-details-'), 4)  # row toggle + accordion, per row
         self.assertContains(response, "web-01")
         self.assertContains(response, "web-02")  # no candidate is hidden
         self.assertContains(response, "Ambiguous")
@@ -367,7 +372,7 @@ class RecoveryResultTests(UITestCase):
         fake = FakeRecovery(make_result([make_row()]))
         response = self.recovery(fake, q="192.0.2.10", vrf_id="999999")
         self.assertEqual(fake.calls, [])
-        self.assertContains(response, 'id="recovery-empty"')
+        self.assertContains(response, "No history recorded for this address.")
 
     def test_valid_vrf_id_is_passed_to_the_service(self):
         from ipam.models import VRF
@@ -462,15 +467,15 @@ class TurkishTests(UITestCase):
         self.assertContains(response, "IP adresi, VM adı, cihaz adı, UUID, seri no...")
         self.assertContains(response, "Sahiplik dönemi")
         self.assertContains(response, "Envanter durumu")
-        self.assertNotContains(response, "<th>Ownership period</th>")
+        self.assertNotRegex(response.content.decode(), r"<th[^>]*>Ownership period</th>")
 
 
 class EventListTests(UITestCase):
     def test_event_list_uses_the_compact_form_without_a_mode_selector(self):
         html = self.client.get(EVENTS).content.decode()
-        self.assertIn('id="ip-history-search"', html)
+        self.assertNotIn('id="ip-history-search"', html)  # NetBox's quick search is the search field
         self.assertEqual(html.count('type="search"'), 1)
-        self.assertIn(f'placeholder="{TL_PLACEHOLDER}"', html)
+        self.assertIn('id="quicksearch"', html)
         self.assertNotIn('id="ip-history-modes"', html)
         self.assertNotIn('id="ip-history-at"', html)
         self.assertNotIn('id="ip-history-filters-toggle"', html)  # the native Filters tab is used
@@ -484,7 +489,9 @@ class EventListTests(UITestCase):
             fingerprint="ev-0",
         )
         response = self.client.get(EVENTS, {"q": "host-40", "event_type": "assigned", "per_page": "10"})
-        self.assertContains(response, 'name="event_type" value="assigned"')
+        # Both are applied filters of NetBox's list (removable badges); the filter form keeps the event type.
+        self.assertIn("event_type", response.context["filter_form"].changed_data)
+        self.assertIn("q", response.context["filter_form"].changed_data)
         clear = parse_qs(urlsplit(response.context["search_clear_url"]).query)
         self.assertEqual(clear, {"event_type": ["assigned"], "per_page": ["10"]})
         self.assertEqual(response.context["table"].page.paginator.count, 1)

@@ -271,7 +271,7 @@ class OwnershipTests(CurrentDetailsBase):
         self.assert_no_secret(response.content.decode())
         self.grant("ipaddress", ["view"], app_label="ipam")
         response = self.client.get(reverse("ipam:ipaddress_ip_history", args=[self.observed_ip.pk]))
-        self.assertContains(response, 'id="investigation"')
+        self.assertContains(response, 'id="investigation-ownership"')
         self.assert_no_secret(response.content.decode())
 
 
