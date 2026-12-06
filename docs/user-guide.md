@@ -1,9 +1,11 @@
 # User guide
 
-**IP History** in the NetBox navigation menu has two groups:
+**IP History** in the NetBox navigation menu has three groups:
 
-- *History*: **Timeline** (search and the history of one address), **Source Comparison**, **Events**
-  (every recorded event as a NetBox table) and **Assets** (devices and virtual machines over time).
+- *Investigation*: **Timeline** (search, the history of one address and the recovery lookup) and
+  **Source Comparison**.
+- *History*: **Events** (every recorded event as a NetBox table) and **Assets** (devices and virtual
+  machines over time).
 - *Import*: **Import History**, **Import Jobs**, **Sources** and **Supported Formats**
   (see [history-import.md](history-import.md)).
 
@@ -12,9 +14,11 @@ Every NetBox IP address also has an *IP History* tab.
 ## Timeline
 
 Enter an IP address (with an optional VRF) to see its complete history: events recorded by the plugin,
-imported events and NetBox change log entries read live, newest first, with the
-[Investigation card](recovery-lookup.md) on top. Enter a query instead to search all addresses. CSV and JSON
-exports contain every match.
+imported events and NetBox change log entries read live, newest first. The results table stays directly
+under the search form; above it, a one-line [investigation](recovery-lookup.md) summary (current owner,
+owners, reuse, conflicts, data gaps) opens the investigation panels on request. Enter a query instead to
+search all addresses. Active filters and the VRF scope are shown as removable badges; *Clear all* keeps the
+address or query. **Export** offers CSV and JSON, which contain every match.
 
 ![Timeline](assets/screenshots/timeline.png)
 
@@ -24,14 +28,19 @@ exports contain every match.
 
 ## Free text search
 
-**IP History → Events** (`/plugins/ip-history/events/`) and **IP History → Timeline**
-(`/plugins/ip-history/timeline/`) share one compact search bar: a search box with *Search* and *Clear*
-buttons and the syntax help behind the **?** icon. The structured filters are behind the *Filters* button
-(collapsed, with the number of active filters); *Reset filters* keeps the query and *Clear* keeps the
-filters. A one-line summary (events, sources, first and last seen) replaces the statistics cards. It sends `q`, the same parameter as the REST
-API (`/api/plugins/ip-history/events/?q=...`); it replaces the table's quick search on the event
-list. Other filters are kept when the query changes, *Clear* removes only the query, and
-pagination and exports keep the query. It searches the values recorded with each event, never the
+The search language is the same on **IP History → Timeline** (`/plugins/ip-history/timeline/`) and
+**IP History → Events** (`/plugins/ip-history/events/`); both send `q`, the same parameter as the REST API
+(`/api/plugins/ip-history/events/?q=...`).
+
+- On the **Timeline**, a search box with *Search* and *Clear* buttons and the syntax help behind the **?**
+  icon. The structured filters are behind the *Filters* button (collapsed, with the number of active
+  filters); *Reset filters* keeps the query and *Clear* keeps the filters. The results card header shows the
+  number of events, sources, and first and last seen.
+- On **Events**, NetBox's own quick search above the table (results update as you type), with the syntax
+  help behind the **Search syntax** button. The query appears as a removable filter badge, like any NetBox
+  filter, and the *Filters* tab, saved filters, table configuration and exports work as on any NetBox list.
+
+Other filters are kept when the query changes, and pagination and exports keep the query. It searches the values recorded with each event, never the
 current state of NetBox objects.
 
 On the Timeline, a query (or the structured filters without an IP address) searches every
@@ -116,6 +125,11 @@ python manage.py import_ip_history --assets [--dry-run]
 ```
 
 Names taken from the current inventory are shown only to users who may view that device or VM.
+
+An asset's page shows its historical identity, placement, identifiers, name history and inventory status
+history, and *Associated IP addresses*: the addresses it held according to the recovery lookup for its
+name (see [recovery-lookup.md](recovery-lookup.md)), with a link to the full lookup. Similar names share
+the lookup's limits; when they are reached, the page says the list may be incomplete.
 
 ## REST API
 

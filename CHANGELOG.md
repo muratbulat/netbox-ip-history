@@ -2,6 +2,46 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+Native NetBox user interface. Presentation only: no migrations, and no changes to models, stored records,
+services, parsers, search semantics, the REST API, permissions or settings. URLs and bookmarks are unchanged.
+See [docs/ui-architecture.md](docs/ui-architecture.md).
+
+### Changed
+- Tables on the Timeline, the recovery lookup, the IP address *IP History* tab, Source Comparison, the import
+  preview, Supported Formats and the asset page are NetBox tables (`BaseTable` rendered with NetBox's
+  `inc/table.html`). They are no longer hand-written HTML.
+- The IP address *IP History* tab and the asset page are built from NetBox layouts and panels (`netbox.ui`):
+  - IP address tab: *Current ownership*, *Conflicts and hints*, *Owner at a specific date*, *Data
+    completeness*, *Timeline*, *Previous and current owners* and *Ownership periods*.
+  - Asset page: *Historical identity*, *Placement*, *Identifiers*, *Name history*, *Inventory status
+    history* and the new *Associated IP addresses*.
+- **Events** uses NetBox's own list template and quick search (same `q` and query language), with the
+  syntax help behind a *Search syntax* button. The plugin's copy of NetBox's list markup is gone.
+- **Timeline:**
+  - The results stay directly under the search form.
+  - The investigation is a one-line summary whose panels open on request.
+  - Structured filters and the VRF scope are removable filter badges in NetBox's markup.
+  - Export is NetBox's *Export* dropdown (CSV, JSON).
+  - An invalid query is shown once, inline.
+- The menu has three groups: *Investigation* (Timeline, Source Comparison), *History* (Events, Assets) and
+  *Import*.
+- State badges (evidence, confidence, presence, deletion, support level) are outline badges with at least
+  4.5:1 text contrast in light and dark mode. Event-type badges keep their NetBox colours.
+- All new text is translatable; the Turkish translation is complete.
+
+### Added
+- *Associated IP addresses* on the asset page. It uses the recovery lookup for the asset's name, restricted
+  like the lookup itself, and says when the lookup's limits were reached.
+- `tools/ui/check_ui.py`: a Playwright browser check on demonstration data. It covers 4 viewports, English
+  and Turkish, light and dark mode, and an administrator and a restricted user.
+
+### Removed
+- `inc/table_controls.html` and the copied list content block, together with the hash test that guarded them.
+- `ipaddress_history.html`, `inc/timeline_table.html`, the three asset panel templates and the unused
+  `inc/asset_lookup.html`.
+
 ## [1.2.0] - 2026-12-05
 
 Highlights: persistent asset history, an Investigation card, a bidirectional recovery lookup (IP address
