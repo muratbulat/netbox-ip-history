@@ -39,13 +39,13 @@ class FreeTextSearchSectionTests(GrantMixin, NetBoxTestCase):
                 PLUGINS_CONFIG=plugin_config(enable_global_search=enabled)
             ):
                 html = self.get().content.decode()
-                self.assertIn('id="ip-history-search"', html)
-                self.assertIn('id="ip-history-q"', html)
-                self.assertIn('id="ip-history-clear"', html)
+                # NetBox's own quick search (same q) and the plugin's syntax help, above the table and outside
+                # the advanced filters tab.
+                self.assertIn('id="quicksearch"', html)
+                self.assertIn('id="ip-history-search-help-toggle"', html)
                 self.assertIn('id="search-syntax-help"', html)
-                # Above the table and outside the advanced filters tab.
-                self.assertLess(html.index('id="ip-history-search"'), html.index('id="object-list"'))
-                self.assertLess(html.index('id="ip-history-search"'), html.index('id="filters-form"'))
+                self.assertLess(html.index('id="search-syntax-help"'), html.index('id="object-list"'))
+                self.assertLess(html.index('id="quicksearch"'), html.index('id="filters-form"'))
 
     def test_results_are_identical_with_global_search_on_and_off(self):
         results = {}

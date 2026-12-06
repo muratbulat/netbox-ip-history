@@ -1,68 +1,49 @@
 {% extends 'generic/_base.html' %}
 {% load i18n %}
+{% load render_table from django_tables2 %}
+{% comment %}
+Source comparison: the latest state of one address per source (services.timeline.compare_sources), side by
+side in a tables_context.SourceComparisonTable. Context: form, ip, vrf_id, in_netbox, comparison_table.
+{% endcomment %}
 
 {% block title %}{% if ip %}{{ ip }} — {% endif %}{% trans "Source Comparison" %}{% endblock %}
 
 {% block control-buttons %}
   {% if ip %}
-    <a href="{% url 'plugins:netbox_ip_history:timeline' %}?ip={{ ip|urlencode }}{% if vrf_id %}&amp;vrf_id={{ vrf_id|urlencode }}{% endif %}" class="btn btn-outline-primary">
+    <a href="{% url 'plugins:netbox_ip_history:timeline' %}?ip={{ ip|urlencode }}{% if vrf_id %}&amp;vrf_id={{ vrf_id|urlencode }}{% endif %}" class="btn btn-outline-secondary">
       <i class="mdi mdi-timeline-clock-outline" aria-hidden="true"></i> {% trans "Timeline" %}
     </a>
   {% endif %}
 {% endblock %}
 
 {% block content %}
-  <div class="card mb-3">
-    <div class="card-body">
-      <form method="get" class="row g-2 align-items-end">
-        <div class="col-12 col-md-6">
-          <label class="form-label" for="{{ form.ip.id_for_label }}">{{ form.ip.label }}</label>
-          {{ form.ip }}
-          {% for error in form.ip.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
-        </div>
-        {% if vrf_id %}<input type="hidden" name="vrf_id" value="{{ vrf_id }}" />{% endif %}
-        <div class="col-12 col-md-2">
-          <button type="submit" class="btn btn-primary w-100">{% trans "Compare" %}</button>
-        </div>
-      </form>
+  <form method="get" class="mb-3 d-print-none" role="search" id="compare-form">
+    {% if vrf_id %}<input type="hidden" name="vrf_id" value="{{ vrf_id }}" />{% endif %}
+    <div class="input-group">
+      <label class="input-group-text" for="{{ form.ip.id_for_label }}">{{ form.ip.label }}</label>
+      {{ form.ip }}
+      <button type="submit" class="btn btn-primary"><i class="mdi mdi-compare-horizontal" aria-hidden="true"></i> {% trans "Compare" %}</button>
     </div>
-  </div>
+    {% for error in form.ip.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+  </form>
 
   {% if ip %}
-    <div class="card">
-      <h2 class="card-header">{% trans "Latest state per source" %}</h2>
-      <div class="card-body py-2" id="compare-in-netbox">
-        {% trans "In NetBox" %}:
-        {% if in_netbox %}<span class="badge text-bg-success">{% trans "Yes" %}</span>{% else %}<span class="badge text-bg-secondary">{% trans "No" %}</span>{% endif %}
-      </div>
+    <div class="card" id="compare-results" data-results>
+      <h2 class="card-header">
+        {% trans "Latest state per source" %} <span class="badge text-bg-secondary">{{ comparison_table.rows|length }}</span>
+        <span class="text-secondary fw-normal small ms-2" id="compare-in-netbox">
+          {% trans "In NetBox" %}:
+          {% if in_netbox %}<span class="badge bg-transparent text-body border border-2 border-success">{% trans "Yes" %}</span>{% else %}<span class="badge bg-transparent text-body border border-2 border-secondary">{% trans "No" %}</span>{% endif %}
+        </span>
+      </h2>
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-          <thead>
-            <tr>
-              <th>{% trans "Source" %}</th><th>{% trans "Hostname" %}</th><th>{% trans "Owner" %}</th>
-              <th>{% trans "DNS name" %}</th><th>{% trans "MAC address" %}</th><th>{% trans "VRF" %}</th>
-              <th>{% trans "Status" %}</th><th>{% trans "Event" %}</th><th>{% trans "Last seen" %}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in rows %}
-              <tr>
-                <td>{% if row.native %}<span class="badge text-bg-primary">NetBox</span>{% else %}{{ row.source }}{% endif %}</td>
-                <td>{{ row.hostname|placeholder }}</td>
-                <td>{{ row.owner|placeholder }}</td>
-                <td>{{ row.dns_name|placeholder }}</td>
-                <td class="font-monospace">{{ row.mac_address|placeholder }}</td>
-                <td>{{ row.vrf }}</td>
-                <td>{{ row.status|placeholder }}</td>
-                <td><span class="badge text-bg-{{ row.color|default:'secondary' }}">{{ row.event_type_display }}</span></td>
-                <td class="text-nowrap">{{ row.last_seen|date:"Y-m-d H:i" }}</td>
-              </tr>
-            {% empty %}
-              <tr><td colspan="9" class="text-center text-muted">{% trans "No source has a record of this address." %}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+        {% render_table comparison_table 'inc/table.html' %}
       </div>
     </div>
+  {% else %}
+    <div class="card"><div class="card-body text-secondary">
+      <i class="mdi mdi-information-outline" aria-hidden="true"></i>
+      {% trans "Enter an IP address to compare the latest record of every source side by side." %}
+    </div></div>
   {% endif %}
 {% endblock %}

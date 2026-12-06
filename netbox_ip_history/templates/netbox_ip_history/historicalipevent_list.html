@@ -1,94 +1,20 @@
 {% extends 'generic/object_list.html' %}
-{% load buttons %}
-{% load helpers %}
-{% load plugins %}
-{% load render_table from django_tables2 %}
 {% load i18n %}
-
 {% comment %}
-NetBox 4.7 generic/object_list.html content block with one change: the native quick search
-(which also sends q, live) is replaced by the shared IP History search bar, so the page has a
-single search field. Tabs, applied filters, table configuration, saved filters, sorting,
-pagination, bulk actions and export are unchanged.
+Events list: NetBox's generic object list, unchanged. Its native quick search sends `q`, which the filterset reads
+with the IP History query language (services/query.py); this template only adds the syntax help (collapsed) and
+the notice about change log entries not yet recorded. No part of NetBox's list template is copied.
 {% endcomment %}
 
+{% block extra_controls %}
+  <button type="button" class="btn btn-outline-secondary" id="ip-history-search-help-toggle"
+          data-bs-toggle="collapse" data-bs-target="#search-syntax-help" aria-expanded="false" aria-controls="search-syntax-help">
+    <i class="mdi mdi-help-circle-outline" aria-hidden="true"></i> {% trans "Search syntax" %}
+  </button>
+{% endblock %}
+
 {% block content %}
-  {% include 'netbox_ip_history/inc/search_form.html' %}
-
-    {# Object list tab #}
-    <div class="tab-pane show active" id="object-list" role="tabpanel" aria-labelledby="object-list-tab">
-
-      {# Applied filters #}
-      {% if filter_form %}
-        {% applied_filters model filter_form request.GET %}
-      {% endif %}
-
-      {# Table controls without the native quick search: the search bar above replaces it (same q). #}
-      {% include 'netbox_ip_history/inc/table_controls.html' with table_modal="ObjectTable_config" %}
-
-      <form method="post" class="form form-horizontal">
-        {% csrf_token %}
-        {# "Select all" form #}
-        {% if table.paginator.num_pages > 1 %}
-          <div id="select-all-box" class="d-none card d-print-none">
-            <div class="form col-md-12">
-              <div class="card-body d-flex justify-content-between">
-                <div class="form-check">
-                  <input type="checkbox" id="select-all" name="_all" class="form-check-input" />
-                  <label for="select-all" class="form-check-label">
-                    {% blocktrans trimmed with count=table.page.paginator.count object_type_plural=table.data.verbose_name_plural %}
-                      Select <strong>all <span class="total-object-count">{{ count }}</span> {{ object_type_plural }}</strong> matching query
-                    {% endblocktrans %}
-                  </label>
-                </div>
-                <div class="btn-list bulk-action-buttons">
-                  {% action_buttons actions model multi=True %}
-                </div>
-              </div>
-            </div>
-          </div>
-        {% endif %}
-
-        <div class="form form-horizontal">
-          <input type="hidden" id="object-list-return-url" name="return_url" value="{% if return_url %}{{ return_url }}{% else %}{{ request.path }}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}{% endif %}" />
-
-          {# Warn of any missing prerequisite objects #}
-          {% if prerequisite_model %}
-            {% include 'inc/missing_prerequisites.html' %}
-          {% endif %}
-
-          {# Objects table #}
-          <div class="card">
-            <div class="htmx-container table-responsive" id="object_list">
-              {% include 'htmx/table.html' %}
-            </div>
-          </div>
-          {# /Objects table #}
-
-          {# Form buttons #}
-          {% action_buttons actions model multi=True as bulk_actions %}
-          {% if bulk_actions %}
-            <div class="card btn-list sticky-actions d-print-none" data-sticky-position="right" data-sticky-when="selection">
-              {% block bulk_buttons %}
-                <div class="btn-list bulk-action-buttons">
-                  {{ bulk_actions }}
-                </div>
-              {% endblock %}
-            </div>
-          {% endif %}
-          {# /Form buttons #}
-
-        </div>
-      </form>
-    </div>
-    {# /Object list tab #}
-
-    {# Filters tab #}
-    {% if filter_form %}
-      <div class="tab-pane show" id="filters-form" role="tabpanel" aria-labelledby="filters-form-tab">
-        {% include 'inc/filter_list.html' %}
-      </div>
-    {% endif %}
-    {# /Filters tab #}
-
+  {% include 'netbox_ip_history/inc/search_help.html' %}
+  {% include 'netbox_ip_history/inc/pending_native.html' %}
+  {{ block.super }}
 {% endblock content %}

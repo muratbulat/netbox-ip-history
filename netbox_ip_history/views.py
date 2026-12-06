@@ -25,7 +25,7 @@ from utilities.paginator import EnhancedPaginator, get_paginate_count
 from utilities.query import count_related
 from utilities.views import ContentTypePermissionRequiredMixin, ViewTab, register_model_view
 
-from . import filtersets, forms, tables
+from . import filtersets, forms, tables, tables_context, ui
 from .choices import ImportStatusChoices
 from .importers import support_matrix
 from .jobs import ImportHistoryJobRunner
@@ -482,17 +482,34 @@ class HistoricalAssetView(generic.ObjectView):
     actions = ()
     layout = layout.SimpleLayout(
         left_panels=[
-            HistoricalAssetPanel(),
-            panels.TemplatePanel("netbox_ip_history/historicalasset_identifiers.html", title=_("Identifiers")),
+            HistoricalAssetPanel(title=_("Historical identity")),
+            panels.ContextTablePanel("asset_identifier_table", title=_("Identifiers")),
             TagsPanel(),
         ],
         right_panels=[
             HistoricalAssetPlacementPanel(title=_("Placement")),
-            panels.TemplatePanel("netbox_ip_history/historicalasset_names.html", title=_("Names")),
-            panels.TemplatePanel(
-                "netbox_ip_history/historicalasset_statuses.html", title=_("Inventory status history")
-            ),
+            panels.ContextTablePanel("asset_name_table", title=_("Name history")),
+            panels.ContextTablePanel("asset_status_table", title=_("Inventory status history")),
             CustomFieldsPanel(),
+        ],
+        bottom_panels=[
+            ui.ContextTemplatePanel(
+                "netbox_ip_history/panels/lookup_truncated.html", require="asset_address_truncated",
+                title=_("Associated IP addresses may be incomplete"),
+            ),
+            panels.ContextTablePanel(
+                "asset_address_table",
+                title=_("Associated IP addresses"),
+                actions=[
+                    ui.ContextLinkAction(
+                        f"plugins:{PLUGIN}:timeline",
+                        # The panel context holds the (redacted) object only; a blanked name links to the empty form.
+                        url_params={"mode": "recovery", "q": lambda ctx: getattr(ctx.get("object"), "name", "")},
+                        label=_("Recovery lookup"), button_icon="magnify",
+                        permissions=[f"{PLUGIN}.view_historicalipevent"],
+                    ),
+                ],
+            ),
         ],
     )
 
@@ -505,18 +522,56 @@ class HistoricalAssetView(generic.ObjectView):
         redact_assets([instance], request.user)
         instance.object_type_label = tables.ASSET_TYPE_LABELS.get(instance.object_type, instance.object_type)
         identifiers = instance.identifiers if isinstance(instance.identifiers, dict) else {}
+        asset_names = _parse_times(instance.names, "first_seen", "last_seen")
+        asset_statuses = _parse_times(instance.statuses, "since")
+        asset_identifiers = [
+            {"key": key, "value": value.get("value"), "provider": value.get("provider", "")}
+            if isinstance(value, dict)
+            else {"key": key, "value": value, "provider": ""}
+            for key, value in sorted(identifiers.items())
+        ]
+        address_table = asset_address_table(request, instance)
         return {
             **super().get_extra_context(request, instance),
             "asset_title": instance.name,  # blank after redaction where the user may not see it
-            "asset_names": _parse_times(instance.names, "first_seen", "last_seen"),
-            "asset_statuses": _parse_times(instance.statuses, "since"),
-            "asset_identifiers": [
-                {"key": key, "value": value.get("value"), "provider": value.get("provider", "")}
-                if isinstance(value, dict)
-                else {"key": key, "value": value, "provider": ""}
-                for key, value in sorted(identifiers.items())
-            ],
+            "asset_names": asset_names,
+            "asset_statuses": asset_statuses,
+            "asset_identifiers": asset_identifiers,
+            "asset_identifier_table": tables_context.AssetIdentifierTable(
+                asset_identifiers, empty_text=_("No identifiers recorded.")
+            ),
+            "asset_name_table": tables_context.AssetNameTable(asset_names, empty_text=_("No names recorded.")),
+            "asset_status_table": tables_context.AssetStatusTable(
+                asset_statuses, empty_text=_("No status changes recorded.")
+            ),
+            "asset_address_table": address_table,
+            "asset_address_truncated": getattr(address_table, "truncated", False),
         }
+
+
+def asset_address_table(request, asset):
+    """
+    The addresses this asset held, from the recovery lookup (asset -> IP direction) for the asset's own recorded
+    name, restricted to rows of this asset. Nothing is derived from the current inventory; a name the user may
+    not see (blank after redaction) is not looked up.
+    """
+    if not asset.name:
+        return None
+    result = recovery_service().recovery_lookup(asset.name, request.user)
+    if result.get("kind") == "invalid":  # a name the lookup cannot take as one asset text (e.g. "a:b")
+        return None
+    rows = [
+        _row_presentation(row, n)
+        for n, row in enumerate((r for r in result.get("rows") or [] if r.get("asset_pk") == asset.pk), start=1)
+    ]
+    if result.get("truncated"):
+        # The name lookup hit its bounds (similar names share them): never claim there is nothing.
+        empty_text = _("The lookup for this name was truncated; open the recovery lookup for all matches.")
+    else:
+        empty_text = _("No address recorded for this asset.")
+    table = tables_context.RecoveryTable(rows, empty_text=empty_text, exclude=("name", "type_label", "actions"))
+    table.truncated = bool(result.get("truncated"))
+    return table
 
 
 #
@@ -538,10 +593,7 @@ _OWNER_AT_REASONS = {
     "unknown": _("No recorded evidence covers that time."),
     "candidates": _("The recorded evidence does not identify a single owner; every candidate is listed."),
 }
-_NAME_EVIDENCE = {
-    "change": _("Confirmed (change log)"), "event": _("Inferred from address history"),
-    "observed": _("Observed"), "imported": _("Imported"),
-}
+_NAME_EVIDENCE = tables_context.NAME_EVIDENCE
 _RECOVERY_TYPES = {"device": _("Device"), "virtual_machine": _("Virtual machine")}
 _RECOVERY_OWNERSHIP = {
     "confirmed": _("Confirmed"), "observed": _("Observed"), "inferred": _("Inferred"),
@@ -637,23 +689,34 @@ def investigation_context(request, ip, *, scope_vrf=None, vrf="") -> dict:
         })
     current = data["current_owner"]
     dropped = {"at", "page", "export"}
+    periods = [_present_period(p) for p in data["periods"]]
+    conflicts = [c for c in data["conflicts"] if c["kind"] == "conflict"]
+    hints = [c for c in data["conflicts"] if c["kind"] == "hint"]
+    owner_at = _present_at(data["owner_at"]) if at is not None and "owner_at" in data else None
     return {
+        "inv_vrf_id": scope_vrf.pk if scope_vrf is not None else None,
+        "inv_layout": ui.investigation_layout(),
+        "inv_owner_table": tables_context.OwnerTable(owners, empty_text=_("No owner recorded.")),
+        "inv_period_table": tables_context.OwnershipPeriodTable(periods, empty_text=_("No ownership period recorded.")),
+        "inv_flags": bool(conflicts or hints),
+        # The details open when the user asked for a point in time (or mistyped one).
+        "inv_expanded": owner_at is not None or bool(at_form.errors),
         "inv_ip": ip,
         "inv_owners": owners,
-        "inv_periods": [_present_period(p) for p in data["periods"]],
+        "inv_periods": periods,
         "inv_current": current,
         "inv_current_url": _object_url(current["owner_object_type"], current["owner_object_id"]) if current else "",
         "inv_live": data["current"],
         "inv_reuse_count": data["reuse_count"],
         # reuse_count is the number of distinct owners; the address passed to another owner one time less.
         "inv_reuse_times": max(data["reuse_count"] - 1, 0),
-        "inv_conflicts": [c for c in data["conflicts"] if c["kind"] == "conflict"],
-        "inv_hints": [c for c in data["conflicts"] if c["kind"] == "hint"],
+        "inv_conflicts": conflicts,
+        "inv_hints": hints,
         "inv_deleted": [o for o in owners if o["deleted"]],
         "inv_deleted_periods": [p for p in data["periods"] if p["end_reason"] == "deleted" and p["owner_known"]],
         "inv_coverage_labels": coverage_labels(coverage),
         "inv_at_form": at_form,
-        "inv_at": _present_at(data["owner_at"]) if at is not None and "owner_at" in data else None,
+        "inv_at": owner_at,
         "inv_action": request.path,
         "inv_hidden": [
             (name, value) for name, values in request.GET.lists() if name not in dropped for value in values
@@ -702,6 +765,13 @@ def _row_presentation(row, n) -> dict:
     }
 
 
+def recovery_table(rows, kind, at):
+    empty = _("No history recorded for this address.") if kind == "ip" else _(
+        "No matching asset found in the recorded history."
+    )
+    return tables_context.RecoveryTable(rows, at=at, empty_text=empty)
+
+
 def recovery_context(request, text, at_form) -> dict:
     """
     Recovery mode of the unified search: ``recovery_lookup()`` for ``text`` as ``request.user`` may see it.
@@ -726,10 +796,12 @@ def recovery_context(request, text, at_form) -> dict:
                                  "truncated": False, "rows": [], "vrfs": [],
                                  "ip_address": _value if kind == "ip" else ""}
             context["lookup_rows"] = []
+            context["recovery_table"] = recovery_table([], kind, at_form.cleaned_data["at"])
             return context
         vrf_id = scope_vrf.pk if scope_vrf else None
     result = service.recovery_lookup(text, request.user, at=at_form.cleaned_data["at"], vrf_id=vrf_id)
     rows = [_row_presentation(row, n) for n, row in enumerate(result.get("rows") or [], start=1)]
+    context["recovery_table"] = recovery_table(rows, result.get("kind", kind), result.get("at"))
     context["lookup"] = {**result, "rows": rows}
     context["lookup_rows"] = rows
     context["lookup_vrfs"] = result.get("vrfs") or []
@@ -750,8 +822,9 @@ class IPAddressHistoryView(generic.ObjectView):
     queryset = IPAddress.objects.all()
     # The tab permission only hides the link; additional_permissions enforces it on the URL too.
     additional_permissions = [f"{PLUGIN}.view_historicalipevent"]
-    template_name = "netbox_ip_history/ipaddress_history.html"
+    template_name = "generic/object.html"
     tab = ViewTab(label=_("IP History"), permission=f"{PLUGIN}.view_historicalipevent", weight=5000)
+    layout = ui.ip_tab_layout()
 
     def get_extra_context(self, request, instance):
         # Scoped to this address's own VRF by identity (VRF names are not unique): the same
@@ -765,6 +838,9 @@ class IPAddressHistoryView(generic.ObjectView):
             investigation = investigation_context(request, ip, vrf=GLOBAL_VRF)
         return {
             "events": events,
+            "timeline_table": tables_context.TimelineTable(
+                events, empty_text=_("No history recorded for this address.")
+            ),
             "vrf": instance.vrf.name if instance.vrf else GLOBAL_VRF,
             "vrf_id": instance.vrf_id,
             **investigation,
@@ -805,6 +881,45 @@ def _csv_safe(value):
     return value
 
 
+def timeline_applied_filters(request, form) -> list[dict]:
+    """
+    The Timeline's structured filters (and VRF scope) as NetBox applied-filter badges (helpers/applied_filters.html):
+    each links to the same page without that filter. The IP address is the page's subject, not a filter.
+    """
+    applied = []
+    for name, field in form.fields.items():
+        if name == "ip":
+            continue
+        value = request.GET.get(name, "").strip()
+        if not value:
+            continue
+        if name == "event_type":
+            value = dict(field.choices).get(value, value)
+        elif name == "oldest_first":
+            value = _("Yes")
+        params = request.GET.copy()
+        params.pop(name, None)
+        params.pop("page", None)
+        applied.append({
+            "link_url": f"{request.path}?{params.urlencode()}",
+            "link_text": _("{label}: {value}").format(label=field.label, value=value),
+        })
+    if request.GET.get("vrf_id", "").strip():
+        params = request.GET.copy()
+        for name in ("vrf_id", "page"):
+            params.pop(name, None)
+        applied.append(
+            {"link_url": f"{request.path}?{params.urlencode()}", "link_text": _("VRF scope"), "vrf_scope": True}
+        )
+    return applied
+
+
+def timeline_clear_filters_url(request) -> str:
+    """The Timeline without any structured filter or VRF scope, keeping its subject (address or search text)."""
+    params = {name: request.GET[name] for name in ("ip", "q") if request.GET.get(name, "").strip()}
+    return request.path + (f"?{urlencode(params)}" if params else "")
+
+
 class TimelineView(PermissionRequiredView):
     """
     Without a search query, an IP's merged timeline (stored events plus live changelog entries).
@@ -830,6 +945,8 @@ class TimelineView(PermissionRequiredView):
             "filters_expanded": bool(form.errors) if request.GET else False,
             "filter_count": sum(1 for name in filter_names if request.GET.get(name, "").strip()),
             "search_reset_url": request.path + (f"?{urlencode({'q': query})}" if query else ""),
+            "applied_filters": timeline_applied_filters(request, form),
+            "applied_filters_clear_url": timeline_clear_filters_url(request),
         }
         if not form.is_valid():
             return render(request, self.template_name, context)
@@ -839,12 +956,25 @@ class TimelineView(PermissionRequiredView):
         if scoped:
             context["vrf_id"] = scope_vrf.pk if scope_vrf else request.GET.get("vrf_id", "").strip()
             context["scope_vrf"] = scope_vrf
+            for applied in context["applied_filters"]:
+                if applied.get("vrf_scope"):
+                    applied["link_text"] = _("VRF scope: {vrf}").format(
+                        vrf=f"{scope_vrf.name} ({scope_vrf.rd})" if scope_vrf and scope_vrf.rd
+                        else scope_vrf.name if scope_vrf else _("unavailable")
+                    )
             if scope_vrf is None:
                 # Malformed, unknown or hidden VRF id: no results, indistinguishable from "none".
                 export = request.GET.get("export")
                 if export in ("csv", "json"):
                     return self._export([], ip or "search", export)
-                context.update(ip=ip, total=0, source_count=0, first_seen=None, last_seen=None)
+                context.update(
+                    ip=ip, total=0, source_count=0, first_seen=None, last_seen=None, searching=not ip,
+                    timeline_table=tables_context.TimelineTable(
+                        [], show_ip=not ip, empty_text=_("No history recorded for this address.") if ip else _(
+                            "No events match the search."
+                        ),
+                    ),
+                )
                 return render(request, self.template_name, context)
             kwargs["scope_vrf"] = scope_vrf
         filters = {k: v for k, v in kwargs.items() if k not in ("ip_address", "oldest_first") and v}
@@ -854,7 +984,7 @@ class TimelineView(PermissionRequiredView):
             try:
                 queryset = search_events(query, user=request.user, **kwargs)
             except QuerySyntaxError as exc:
-                messages.error(request, _("Invalid search query: {error}").format(error=" ".join(exc.messages)))
+                context["search_error"] = _("Invalid search query: {error}").format(error=" ".join(exc.messages))
                 return render(request, self.template_name, context)
             if export in ("csv", "json"):
                 return self._stream_export(queryset, export, user=request.user)
@@ -865,9 +995,12 @@ class TimelineView(PermissionRequiredView):
                 first_seen=Min("timestamp", filter=Q(undated=False)),
                 last_seen=Max("timestamp", filter=Q(undated=False)),
             )
+            events = search_entries(page.object_list, user=request.user)
             context.update(
-                ip=ip, searching=True, paginator=paginator, page=page,
-                events=search_entries(page.object_list, user=request.user),
+                ip=ip, searching=True, paginator=paginator, page=page, events=events,
+                timeline_table=tables_context.TimelineTable(
+                    events, show_ip=True, empty_text=_("No events match the search.")
+                ),
                 total=paginator.count, source_count=summary["sources"],
                 first_seen=summary["first_seen"], last_seen=summary["last_seen"],
             )
@@ -882,6 +1015,9 @@ class TimelineView(PermissionRequiredView):
             )
             context.update(
                 ip=ip, events=events, total=len(events), source_count=len({e["source"] for e in events}),
+                timeline_table=tables_context.TimelineTable(
+                    events, empty_text=_("No history recorded for this address.")
+                ),
                 # Undated events carry the import time, not a change time: not a period boundary.
                 first_seen=min((e["timestamp"] for e in events if not e["undated"]), default=None),
                 last_seen=max((e["timestamp"] for e in events if not e["undated"]), default=None),
@@ -976,7 +1112,12 @@ class CompareView(PermissionRequiredView):
         return render(
             request,
             "netbox_ip_history/compare.html",
-            {"form": form, "ip": ip, "rows": rows, "in_netbox": in_netbox, "vrf_id": vrf_id},
+            {
+                "form": form, "ip": ip, "rows": rows, "in_netbox": in_netbox, "vrf_id": vrf_id,
+                "comparison_table": tables_context.SourceComparisonTable(
+                    rows, empty_text=_("No source has a record of this address.")
+                ),
+            },
         )
 
 
@@ -984,7 +1125,12 @@ class SourceSupportView(PermissionRequiredView):
     permission_required = f"{PLUGIN}.view_importsource"
 
     def get(self, request):
-        return render(request, "netbox_ip_history/source_support.html", {"matrix": support_matrix()})
+        matrix = support_matrix()
+        return render(
+            request,
+            "netbox_ip_history/source_support.html",
+            {"matrix": matrix, "support_table": tables_context.SupportMatrixTable(matrix)},
+        )
 
 
 class ImportView(PermissionRequiredView):
@@ -1038,5 +1184,8 @@ class ImportView(PermissionRequiredView):
         return render(
             request,
             self.template_name,
-            {"form": form, "result": result, "source": source, "filename": upload.name},
+            {
+                "form": form, "result": result, "source": source, "filename": upload.name,
+                "preview_table": tables_context.ImportPreviewTable(result.preview) if result.preview else None,
+            },
         )

@@ -1,5 +1,6 @@
 {% extends 'generic/_base.html' %}
 {% load i18n form_helpers %}
+{% load render_table from django_tables2 %}
 
 {% block title %}{% trans "Import IP History" %}{% endblock %}
 
@@ -11,51 +12,40 @@
 
 {% block content %}
   {% if result %}
-    <div class="card mb-3">
-      <h2 class="card-header">{% trans "Dry run result" %} — {{ source }} / <span class="font-monospace">{{ filename }}</span></h2>
-      <div class="card-body">
-        <div class="alert alert-info mb-3">{% trans "Nothing was saved. Uncheck “Dry run” to import." %}</div>
-        {% for warning in result.warnings %}
-          <div class="alert alert-warning mb-3">{{ warning }}</div>
-        {% endfor %}
-        <div class="row text-center mb-3">
-          <div class="col"><div class="text-secondary">{% trans "Records" %}</div><div class="h3">{{ result.total }}</div></div>
-          <div class="col"><div class="text-secondary">{% trans "Would be created" %}</div><div class="h3 text-success">{{ result.created }}</div></div>
-          <div class="col"><div class="text-secondary">{% trans "Duplicates" %}</div><div class="h3 text-warning">{{ result.duplicates }}</div></div>
-          <div class="col"><div class="text-secondary">{% trans "Errors" %}</div><div class="h3 text-danger">{{ result.error_count }}</div></div>
+    <div class="row" id="import-dry-run">
+      <div class="col-12 col-md-4">
+        <div class="card">
+          <h2 class="card-header">{% trans "Dry run result" %}</h2>
+          <table class="table table-hover attr-table">
+            <tr><th scope="row">{% trans "Source" %}</th><td>{{ source }}</td></tr>
+            <tr><th scope="row">{% trans "File" %}</th><td class="font-monospace">{{ filename }}</td></tr>
+            <tr><th scope="row">{% trans "Records" %}</th><td>{{ result.total }}</td></tr>
+            <tr><th scope="row">{% trans "Would be created" %}</th><td>{{ result.created }}</td></tr>
+            <tr><th scope="row">{% trans "Duplicates" %}</th><td>{{ result.duplicates }}</td></tr>
+            <tr><th scope="row">{% trans "Errors" %}</th><td>{% if result.error_count %}<span class="text-danger">{{ result.error_count }}</span>{% else %}0{% endif %}</td></tr>
+          </table>
         </div>
-        {% if result.preview %}
-          <h3 class="h5">{% trans "Preview" %}</h3>
-          <div class="table-responsive">
-            <table class="table table-sm table-hover">
-              <thead>
-                <tr>
-                  <th>{% trans "Time" %}</th><th>{% trans "IP address" %}</th><th>{% trans "VRF" %}</th>
-                  <th>{% trans "Event" %}</th><th>{% trans "Hostname" %}</th><th>{% trans "Owner" %}</th>
-                  <th>{% trans "User" %}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for row in result.preview %}
-                  <tr>
-                    <td class="text-nowrap">{{ row.timestamp|date:"Y-m-d H:i:s" }}</td>
-                    <td class="font-monospace">{{ row.ip_address }}{% if row.prefix_length %}/{{ row.prefix_length }}{% endif %}</td>
-                    <td>{{ row.vrf_name|default:"Global" }}</td>
-                    <td>{{ row.event_type }}</td>
-                    <td>{{ row.hostname|placeholder }}</td>
-                    <td>{{ row.owner_name|placeholder }}</td>
-                    <td>{{ row.source_username|placeholder }}</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
+      </div>
+      <div class="col-12 col-md-8">
+        <div class="alert alert-info py-2" role="status">
+          <i class="mdi mdi-information-outline" aria-hidden="true"></i> {% trans "Nothing was saved. Uncheck “Dry run” to import." %}
+        </div>
+        {% for warning in result.warnings %}
+          <div class="alert alert-warning py-2" role="status"><i class="mdi mdi-alert-outline" aria-hidden="true"></i> {{ warning }}</div>
+        {% endfor %}
+        {% if preview_table %}
+          <div class="card">
+            <h2 class="card-header">{% trans "Preview" %} <span class="badge text-bg-secondary">{{ preview_table.rows|length }}</span></h2>
+            <div class="table-responsive">{% render_table preview_table 'inc/table.html' %}</div>
           </div>
         {% endif %}
         {% if result.errors %}
-          <h3 class="h5">{% trans "Errors" %}</h3>
-          <ul class="list-unstyled font-monospace small text-danger mb-0">
-            {% for error in result.errors|slice:":50" %}<li>{% trans "Row" %} {{ error.row }}: {{ error.error }}</li>{% endfor %}
-          </ul>
+          <div class="card">
+            <h2 class="card-header">{% trans "Errors" %}</h2>
+            <ul class="list-group list-group-flush font-monospace small">
+              {% for error in result.errors|slice:":50" %}<li class="list-group-item text-danger">{% blocktrans with row=error.row error=error.error %}Row {{ row }}: {{ error }}{% endblocktrans %}</li>{% endfor %}
+            </ul>
+          </div>
         {% endif %}
       </div>
     </div>

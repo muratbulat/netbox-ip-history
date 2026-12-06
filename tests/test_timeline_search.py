@@ -166,15 +166,16 @@ class SimplifiedSearchBarTests(GrantMixin, NetBoxTestCase):
 
     def test_event_list_has_one_compact_search_field(self):
         html = self.client.get(reverse(EVENTS)).content.decode()
-        self.assertEqual(html.count('type="search"'), 1)  # NetBox's header search and Filters tab are text inputs
-        self.assertNotIn('id="quicksearch"', html)
+        # One search field: NetBox's own quick search (the header search and Filters tab are text inputs).
+        self.assertEqual(html.count('type="search"'), 1)
+        self.assertIn('id="quicksearch"', html)
+        self.assertNotIn('id="ip-history-search"', html)  # the plugin no longer replaces NetBox's list template
         self.assertNotIn("Free Text Search", html)
         self.assertNotIn("Search historical IP events", html)
-        self.assertIn("Search IP, hostname, MAC, VRF, tenant...", html)
-        for marker in ('id="ip-history-clear"', 'id="ip-history-search-help-toggle"', 'id="search-syntax-help"',
+        for marker in ('id="ip-history-search-help-toggle"', 'id="search-syntax-help"',
                        'id="object-list-tab"', 'id="filters-form-tab"', "ObjectTable_config", 'id="object_list"'):
             self.assertIn(marker, html)
-        self.assertLess(html.index('id="ip-history-search"'), html.index('id="object-list"'))
+        self.assertLess(html.index('id="search-syntax-help"'), html.index('id="object-list"'))
 
     def test_timeline_uses_the_same_search_bar_above_the_filters(self):
         html = self.client.get(reverse(TIMELINE)).content.decode()
