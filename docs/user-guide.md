@@ -127,9 +127,11 @@ python manage.py import_ip_history --assets [--dry-run]
 Names taken from the current inventory are shown only to users who may view that device or VM.
 
 An asset's page shows its historical identity, placement, identifiers, name history and inventory status
-history, and *Associated IP addresses*: the addresses it held according to the recovery lookup for its
-name (see [recovery-lookup.md](recovery-lookup.md)), with a link to the full lookup. Similar names share
-the lookup's limits; when they are reached, the page says the list may be incomplete.
+history, and *Associated IP addresses*: the addresses recorded for this very device or VM (by its NetBox
+identity, never by name), with the same evidence and presence as the [recovery lookup](recovery-lookup.md)
+and a link to it. A renamed or deleted asset keeps its addresses, and another asset with the same host name
+never appears. Imported records name owners only by text, so they are not listed here; the recovery lookup
+finds them by name or identifier. More than 50 addresses: the first 50 are listed and the page says so.
 
 ## REST API
 

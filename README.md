@@ -75,14 +75,14 @@ created by [`tools/demo/demo_data.py`](tools/demo/demo_data.py).
 
 ## Installation
 
-The current release is **1.2.0** ([release notes](CHANGELOG.md)). Upgrading from 1.1.1 runs new
-migrations; read the [upgrade notes](docs/installation.md#upgrading) first.
+The current release is **1.3.0** ([release notes](CHANGELOG.md)). Upgrading from 1.2.0 needs no migration;
+upgrading from 1.1.1 runs new migrations: read the [upgrade notes](docs/installation.md#upgrading) first.
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install netbox-ip-history==1.2.0
+pip install netbox-ip-history==1.3.0
 # or from GitHub:
-pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.2.0"
+pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.3.0"
 ```
 
 Enable it in `configuration.py`, then migrate and restart:
@@ -153,8 +153,8 @@ export NETBOX_ROOT=~/netbox/netbox   # with a configuration.py that enables the 
 just check                           # ruff, tests (throwaway test database), migration drift
 ```
 
-CI runs linting, the package build and, for each tested NetBox release, a fresh install, the upgrade from
-1.1.1, migration checks and the full test suite.
+CI runs linting, the package build and, for each tested NetBox release, a fresh install, the upgrades from
+1.1.1 and 1.2.0, migration checks and the full test suite.
 
 ## Contributing
 
