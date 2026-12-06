@@ -1,0 +1,12 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n %}
+{% comment %}Known gaps in the recorded history of the address (views.coverage_labels).{% endcomment %}
+{% block panel_content %}
+  <ul class="list-group list-group-flush" id="investigation-coverage">
+    {% for label in inv_coverage_labels %}
+      <li class="list-group-item"><i class="mdi mdi-alert-outline text-warning" aria-hidden="true"></i> {{ label }}</li>
+    {% empty %}
+      <li class="list-group-item text-secondary">{% trans "No known gaps" %}</li>
+    {% endfor %}
+  </ul>
+{% endblock panel_content %}

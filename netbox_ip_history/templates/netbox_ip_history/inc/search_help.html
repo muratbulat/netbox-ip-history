@@ -1,0 +1,63 @@
+{% load i18n %}
+{% comment %}
+Search syntax help (services/query.py and the recovery lookup), collapsed by default. Shared by the Timeline search
+form and the Events list (whose search is NetBox's native quick search, same `q`). Context: search_mode, search_modes.
+{% endcomment %}
+  <div class="collapse" id="search-syntax-help">
+    <div class="card mt-2 mb-3">
+      <table class="table table-sm attr-table mb-0{% if search_mode == "recovery" %} d-none{% endif %}" id="search-help-timeline">
+        <tr>
+          <th scope="row"><code>web core</code></th>
+          <td>{% trans "All words must match (any text field)." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>"core switch"</code></th>
+          <td>{% trans "Exact phrase." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>-lab</code></th>
+          <td>{% trans "Exclude matches (also works with phrases and fields)." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>192.0.2.10</code> <code>192.0.2</code> <code>2001:db8::/32</code></th>
+          <td>{% trans "Exact address, address prefix, or addresses inside a network." %}</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>host:web vrf:prod</code></th>
+          <td>
+            {% trans "Search one field:" %}
+            <code>ip vrf rd tenant site location role host dns mac owner device vm interface status desc user event source scope</code>.
+            {% trans "Use vrf:global for addresses outside any VRF." %}
+          </td>
+        </tr>
+        <tr>
+          <th scope="row"><code>after:2026-01-01 before:2026-02-01</code></th>
+          <td>{% trans "Date range (YYYY-MM-DD or ISO 8601). After is inclusive, before is exclusive; times without an offset use the NetBox time zone." %}</td>
+        </tr>
+      </table>
+      {% if search_modes %}
+        <table class="table table-sm attr-table mb-0{% if search_mode != "recovery" %} d-none{% endif %}" id="search-help-recovery">
+          <tr>
+            <th scope="row"><code>192.0.2.10</code> <code>2001:db8::10</code></th>
+            <td>{% trans "An IP address: the assets that held it, with the evidence for each." %}</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>web-01</code></th>
+            <td>{% trans "A VM or device name, current or former: the addresses it held." %}</td>
+          </tr>
+          <tr>
+            <th scope="row"><code>4c3d2b1a-0000-4000-8000-0000000000c1</code></th>
+            <td>{% trans "A UUID, serial number, MAC address or other recorded identifier." %}</td>
+          </tr>
+          <tr>
+            <th scope="row">{% trans "Date and time" %}</th>
+            <td>{% trans "Optional. Shows which assets held the address at that time, in your time zone. Without it, the whole recorded history is listed." %}</td>
+          </tr>
+          <tr>
+            <th scope="row"><i class="mdi mdi-information-outline" aria-hidden="true"></i></th>
+            <td>{% trans "This shows recorded history only. The plugin does not know whether a backup of these assets exists." %}</td>
+          </tr>
+        </table>
+      {% endif %}
+    </div>
+  </div>

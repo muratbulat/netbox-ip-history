@@ -1,0 +1,19 @@
+{% load i18n %}
+{% comment %}Changelog entries not yet recorded as IP history are not searched (views.search_bar_context).{% endcomment %}
+{% if pending_native %}
+  <div class="alert alert-warning mb-3 py-2" role="status" id="ip-history-pending-native">
+    <i class="mdi mdi-alert-outline" aria-hidden="true"></i>
+    {% if pending_native_capped %}
+      {% blocktrans trimmed with count=pending_native|add:"-1" %}
+        More than {{ count }} NetBox changelog entries are not yet recorded as IP history and are not searched.
+      {% endblocktrans %}
+    {% else %}
+      {% blocktrans trimmed count counter=pending_native %}
+        {{ counter }} NetBox changelog entry is not yet recorded as IP history and is not searched.
+      {% plural %}
+        {{ counter }} NetBox changelog entries are not yet recorded as IP history and are not searched.
+      {% endblocktrans %}
+    {% endif %}
+    {% trans "Record them with" %} <code>manage.py import_ip_history --native</code>.
+  </div>
+{% endif %}

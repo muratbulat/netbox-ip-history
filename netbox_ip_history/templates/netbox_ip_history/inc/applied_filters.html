@@ -1,0 +1,20 @@
+{% load i18n %}
+{% comment %}
+The Timeline's applied filters, in the markup of NetBox's applied-filter badges (helpers/applied_filters.html).
+Kept here rather than included because NetBox's "Clear all" links to "?", which would also drop the address or
+search text that is the subject of the page; here it keeps them (applied_filters_clear_url).
+{% endcomment %}
+{% if applied_filters %}
+  <div class="mb-3" id="timeline-applied-filters">
+    {% for filter in applied_filters %}
+      <a href="{{ filter.link_url }}" class="badge rounded-pill text-bg-primary text-decoration-none me-1" title="{% trans 'Remove this filter' %}">
+        <i class="mdi mdi-close" aria-hidden="true"></i> {{ filter.link_text }}
+      </a>
+    {% endfor %}
+    {% if applied_filters|length > 1 %}
+      <a href="{{ applied_filters_clear_url }}" class="badge rounded-pill text-bg-danger text-decoration-none me-1">
+        <i class="mdi mdi-tag-off" aria-hidden="true"></i> {% trans "Clear all" %}
+      </a>
+    {% endif %}
+  </div>
+{% endif %}

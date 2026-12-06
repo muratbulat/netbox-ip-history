@@ -1,0 +1,52 @@
+{% extends 'ui/panels/_base.html' %}
+{% load i18n %}
+{% comment %}
+Current ownership of the investigated address (views.investigation_context: inv_* keys, already restricted to
+what the user may see). Recorded facts only; inferred periods are in the Ownership periods table.
+{% endcomment %}
+{% block panel_content %}
+  <table class="table table-hover attr-table" id="investigation-ownership">
+    <tr>
+      <th scope="row">{% trans "Current owner" %}</th>
+      <td>
+        {% if inv_current %}
+          {% if inv_current.owner_name %}
+            {% if inv_current_url %}<a href="{{ inv_current_url }}">{{ inv_current.owner_name }}</a>{% else %}{{ inv_current.owner_name }}{% endif %}
+            <span class="text-secondary">{{ inv_current.owner_type }}{% if inv_current.interface %} · {{ inv_current.interface }}{% endif %}</span>
+          {% else %}
+            <span class="text-secondary">{% trans "Assigned to an object you cannot view" %}</span>
+          {% endif %}
+        {% else %}
+          <span class="text-secondary">{% trans "Not assigned in NetBox" %}</span>
+        {% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{% trans "Inventory" %}</th>
+      <td>
+        {% if inv_live %}{% trans "IP address exists in NetBox" %}{% else %}{% trans "No visible IP address object in NetBox" %}{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{% trans "Deletion" %}</th>
+      <td>
+        {% for owner in inv_deleted %}
+          <div>{% blocktrans trimmed with name=owner.name time=owner.deleted.time|date:"Y-m-d H:i" by=owner.deleted.by|default:"—" %}{{ name }} deleted {{ time }} by {{ by }}{% endblocktrans %}</div>
+        {% empty %}
+          {% for period in inv_deleted_periods %}
+            <div>{% blocktrans trimmed with name=period.owner_name time=period.end|date:"Y-m-d H:i" %}{{ name }}: deleted {{ time }} (from address history){% endblocktrans %}</div>
+          {% empty %}
+            <span class="text-muted">&mdash;</span>
+          {% endfor %}
+        {% endfor %}
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">{% trans "IP reuse" %}</th>
+      <td>
+        {% blocktrans trimmed count counter=inv_owners|length %}{{ counter }} historical owner{% plural %}{{ counter }} historical owners{% endblocktrans %}
+        {% if inv_reuse_times %}· {% blocktrans trimmed with count=inv_reuse_times %}reused {{ count }}×{% endblocktrans %}{% endif %}
+      </td>
+    </tr>
+  </table>
+{% endblock panel_content %}
