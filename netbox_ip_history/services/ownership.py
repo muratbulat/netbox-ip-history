@@ -272,6 +272,10 @@ def _derive_periods(entries: list[dict]) -> tuple[list[_Period], list[dict]]:
     periods: list[_Period] = []
     for stream, stream_entries in streams.items():
         current: _Period | None = None
+        released: _Period | None = None  # the period the latest release closed
+        # One change can record a release and an arrival at the same instant (a reassignment's previous owner and
+        # its new owner): the release comes first, whatever order the rows were stored in.
+        stream_entries = sorted(stream_entries, key=lambda e: (e["timestamp"], e["event_type"] not in RELEASE))
 
         def open_period(identity, entry, exact, _stream=stream):
             period = _Period(
@@ -295,9 +299,11 @@ def _derive_periods(entries: list[dict]) -> tuple[list[_Period], list[dict]]:
                     current.close(entry, REASSIGNED, exact=False)
                 current = open_period(identity, entry, exact=False)
             elif event_type in RELEASE:
+                released = None
                 if current is not None and (identity is None or current.owner.same(identity)):
                     current.add(entry, identity)  # a release names the owner as of its time
                     current.close(entry, event_type, exact=True)
+                    released = current
                 elif identity is not None:
                     if current is not None:
                         current.close(entry, REASSIGNED, exact=False)
@@ -314,6 +320,11 @@ def _derive_periods(entries: list[dict]) -> tuple[list[_Period], list[dict]]:
                     continue
                 if current is not None:
                     current.close(entry, OWNER_CHANGED if event_type == E.OWNER_CHANGED else REASSIGNED, exact=True)
+                elif (
+                    released is not None and released.end_reason == E.UNASSIGNED and released.end == entry["timestamp"]
+                    and not released.owner.same(identity)
+                ):
+                    released.end_reason = REASSIGNED  # released and taken by another owner in the same change
                 current = open_period(identity, entry, exact=True)
             elif identity is not None:
                 if current is not None and current.owner.same(identity):

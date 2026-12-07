@@ -569,3 +569,75 @@ class ExclusiveRunTests(RepairScenarioMixin, TestCase):
             release()
         self.assertIsNotNone(repair.rollback(run.pk))
         self.assertEqual(snapshot(), before)
+
+
+class ReassignmentDepartureTests(RepairScenarioMixin, TestCase):
+    """
+    A reassignment whose earlier assignment is older than the change log: only the new owner was recorded. The
+    repair adds the previous owner's departure (-prev) where the change log proves that owner and nothing else
+    records its holding of the address.
+    """
+
+    def reassigned(self, *, purge_assignment=True, record_assignment=False, purge_interface=False):
+        with TRACKING_OFF:
+            first, second = vm_iface("old-owner"), vm_iface("new-owner")
+            ip = new_ip("192.0.2.160/24", first)
+            edit(ip, assigned_object=second)
+        assignment, move = ip_change(ip)
+        if record_assignment:
+            legacy_row(assignment, event_type=E.CREATED, owner_name="old-owner", owner_type="virtualmachine",
+                       interface_name="eth0")
+        if purge_assignment:
+            assignment.delete()  # older than the change log retention
+        if purge_interface:  # the previous owner can then be read only from the current inventory
+            ObjectChange.objects.filter(changed_object_type__model__in=["vminterface", "virtualmachine"],
+                                        changed_object_id__in=[first.pk, first.virtual_machine_id]).delete()
+        arrival = legacy_row(move, event_type=E.ASSIGNED, owner_name="new-owner", owner_type="virtualmachine",
+                             interface_name="eth0")
+        return arrival, move, first.virtual_machine_id, second.virtual_machine_id
+
+    def departures(self, plan):
+        return [c for c in plan.changes if c["action"] == "create" and c["fingerprint"].endswith("-prev")]
+
+    def test_previous_owner_departure_is_planned_from_change_log_evidence(self):
+        _arrival, move, old_vm, _new_vm = self.reassigned()
+        (entry,) = self.departures(repair.plan())
+        after = entry["after"]
+        self.assertEqual(entry["fingerprint"], f"netbox-oc-{move.pk}-prev")
+        self.assertEqual((after["event_type"], after["owner_name"], after["owner_object_id"]),
+                         (E.UNASSIGNED, "old-owner", old_vm))
+        self.assertEqual((after["ip_address"], after["timestamp"]), ("192.0.2.160", move.time.isoformat()))
+        self.assertEqual(entry["evidence"]["provenance"], P.CHANGELOG)
+
+    def test_nothing_is_planned_when_the_previous_owner_is_recorded(self):
+        self.reassigned(purge_assignment=False, record_assignment=True)
+        self.assertEqual(self.departures(repair.plan()), [])
+
+    def test_nothing_is_planned_from_the_current_inventory_alone(self):
+        self.reassigned(purge_interface=True)
+        self.assertEqual(self.departures(repair.plan()), [])
+
+    def test_applied_departure_restores_the_previous_owner_and_is_idempotent(self):
+        from netbox_ip_history.services.ownership import lookup_assets
+
+        _arrival, move, old_vm, new_vm = self.reassigned()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            _plan, _content, sha = repair.dry_run(path)
+            repair.apply_manifest(path, sha)
+            repair.apply_manifest(path, sha)  # replay: nothing more
+        self.assertEqual(HistoricalIPEvent.objects.filter(fingerprint=f"netbox-oc-{move.pk}-prev").count(), 1)
+        again = repair.plan()
+        self.assertEqual(self.departures(again), [])
+        prev = HistoricalIPEvent.objects.get(fingerprint=f"netbox-oc-{move.pk}-prev")
+        self.assertEqual(by_event(again, prev), [])  # already correct, not ambiguous
+
+        result, _derived = lookup_assets("old-owner", None)
+        (item,) = [i for i in result["assets"] if i["object_id"] == old_vm]
+        ((period,),) = [a["periods"] for a in item["addresses"]]
+        self.assertEqual((period["end"], period["end_reason"]), (move.time, E.REASSIGNED))
+        self.assertFalse(period["start_exact"])  # held at least until the change; when it began is unknown
+        result, _derived = lookup_assets("new-owner", None)
+        (item,) = [i for i in result["assets"] if i["object_id"] == new_vm]
+        ((period,),) = [a["periods"] for a in item["addresses"]]
+        self.assertEqual((period["start"], period["end"]), (move.time, None))
