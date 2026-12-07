@@ -578,11 +578,11 @@ class ReassignmentDepartureTests(RepairScenarioMixin, TestCase):
     records its holding of the address.
     """
 
-    def reassigned(self, *, purge_assignment=True, record_assignment=False, purge_interface=False):
+    def reassigned(self, *, purge_assignment=True, record_assignment=False, purge_interface=False, **changes):
         with TRACKING_OFF:
             first, second = vm_iface("old-owner"), vm_iface("new-owner")
             ip = new_ip("192.0.2.160/24", first)
-            edit(ip, assigned_object=second)
+            edit(ip, assigned_object=second, **changes)
         assignment, move = ip_change(ip)
         if record_assignment:
             legacy_row(assignment, event_type=E.CREATED, owner_name="old-owner", owner_type="virtualmachine",
@@ -608,6 +608,11 @@ class ReassignmentDepartureTests(RepairScenarioMixin, TestCase):
                          (E.UNASSIGNED, "old-owner", old_vm))
         self.assertEqual((after["ip_address"], after["timestamp"]), ("192.0.2.160", move.time.isoformat()))
         self.assertEqual(entry["evidence"]["provenance"], P.CHANGELOG)
+
+    def test_a_mask_changed_with_the_reassignment_is_still_the_same_address(self):
+        _arrival, move, old_vm, _new_vm = self.reassigned(address="192.0.2.160/32")
+        (entry,) = self.departures(repair.plan())
+        self.assertEqual((entry["after"]["owner_object_id"], entry["after"]["prefix_length"]), (old_vm, 24))
 
     def test_nothing_is_planned_when_the_previous_owner_is_recorded(self):
         self.reassigned(purge_assignment=False, record_assignment=True)
