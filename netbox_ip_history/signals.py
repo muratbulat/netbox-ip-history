@@ -224,12 +224,16 @@ def backfill_after_migrate(sender, using=DEFAULT_DB_ALIAS, apps=None, verbosity=
     try:
         from .services.assets import backfill_asset_changes
 
-        _applied, assets = backfill_asset_changes()
+        applied, updates = backfill_asset_changes()
     except Exception:
         logger.warning("Backfilling historical assets after migrate failed", exc_info=True)
         return
-    if assets and verbosity and stdout is not None:
-        stdout.write(f"  netbox_ip_history: updated {assets} historical asset record(s) from the change log\n")
+    if updates and verbosity and stdout is not None:
+        # Updates are counted per batch, so one asset spanning several batches counts more than once.
+        stdout.write(
+            f"  netbox_ip_history: applied {applied} device/VM change(s) to historical asset records "
+            f"({updates} record update(s))\n"
+        )
 
 
 # Global search disabled
