@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [1.3.0] - Unreleased
+## [1.3.0] - 2026-12-07
 
 Native NetBox user interface, and an identity-scoped address list for historical assets. No migrations, and no
 changes to models, stored records, parsers, search semantics, the REST API, permissions or settings. URLs and
