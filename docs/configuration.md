@@ -21,7 +21,7 @@ PLUGINS_CONFIG = {
 | Setting | Effect |
 |---|---|
 | `enable_native_event_tracking` | Record every IP address create, update and delete made in NetBox as an event, with the owner as it is at that moment. |
-| `backfill_on_migrate` | On every `migrate`, record IP address changes already in NetBox's change log that the plugin has not seen yet (for example history from before installation). On very large change logs set it to `False` and run `python manage.py import_ip_history --native` when convenient. |
+| `backfill_on_migrate` | On every `migrate`, record IP address changes already in NetBox's change log that the plugin has not seen yet (for example history from before installation), and the asset records of every device and virtual machine in it. On very large change logs set it to `False` and run `python manage.py import_ip_history --native` and `--assets` when convenient. |
 | `enable_global_search` | Whether events and import sources also appear in NetBox's global search. The plugin's own search, filters, API and exports work the same either way. |
 | `background_import_threshold` | Uploads at or above this size run as a background job on the NetBox RQ worker. |
 | `max_upload_size` | Largest accepted import file. |

@@ -18,7 +18,7 @@ from django.db import transaction
 from django.utils import timezone
 from netbox.plugins import get_plugin_config
 
-__all__ = ("ASSET_MODELS", "apply_asset_changes", "asset_change_type_ids", "asset_changes")
+__all__ = ("ASSET_MODELS", "apply_asset_changes", "asset_change_type_ids", "asset_changes", "backfill_asset_changes")
 
 #: Object types kept as assets ("app_label.model").
 ASSET_MODELS = ("dcim.device", "virtualization.virtualmachine")
@@ -282,6 +282,24 @@ def apply_asset_changes(changes, source=None, live: bool = False) -> int:
         # A replay leaves the rows untouched (not even last_updated).
         HistoricalAsset.objects.bulk_update(changed, UPDATE_FIELDS)
     return len(changed)
+
+
+def backfill_asset_changes(batch_size: int = 1000) -> tuple[int, int]:
+    """
+    Fold every retained Device/VirtualMachine ObjectChange into the asset store; returns (changes, assets changed).
+
+    Changes logged before the plugin was installed, or before an upgrade to the version that added asset records,
+    are otherwise never recorded: live capture only sees later changes. Replaying already applied changes changes
+    nothing, and a change older than what is stored never replaces a stored value, so this is safe to repeat.
+    Keyset pagination keeps memory bounded on a large change log.
+    """
+    changes = asset_changes()
+    applied, written, last_pk = 0, 0, 0
+    while batch := list(changes.filter(pk__gt=last_pk)[:batch_size]):
+        written += apply_asset_changes(batch)
+        applied += len(batch)
+        last_pk = batch[-1].pk
+    return applied, written
 
 
 def _snapshot(asset) -> tuple:

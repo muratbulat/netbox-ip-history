@@ -216,9 +216,20 @@ def backfill_after_migrate(sender, using=DEFAULT_DB_ALIAS, apps=None, verbosity=
         recorded = backfill_native_events()
     except Exception:
         logger.warning("Backfilling native IP history after migrate failed", exc_info=True)
+    else:
+        if recorded and verbosity and stdout is not None:
+            stdout.write(f"  netbox_ip_history: recorded {recorded} existing NetBox IP change(s) as history events\n")
+    # Devices and VMs changed or deleted before installation (or before the upgrade that added asset records)
+    # get their asset records too; without them a deleted machine that never held an address cannot be found.
+    try:
+        from .services.assets import backfill_asset_changes
+
+        _applied, assets = backfill_asset_changes()
+    except Exception:
+        logger.warning("Backfilling historical assets after migrate failed", exc_info=True)
         return
-    if recorded and verbosity and stdout is not None:
-        stdout.write(f"  netbox_ip_history: recorded {recorded} existing NetBox IP change(s) as history events\n")
+    if assets and verbosity and stdout is not None:
+        stdout.write(f"  netbox_ip_history: updated {assets} historical asset record(s) from the change log\n")
 
 
 # Global search disabled

@@ -90,18 +90,13 @@ class Command(BaseCommand):
 
     def backfill_assets(self, dry_run):
         """Apply retained Device/VM changes in pk-ordered chunks; replaying already applied changes changes nothing."""
-        from ...services.assets import apply_asset_changes, asset_changes
+        from ...services.assets import asset_changes, backfill_asset_changes
 
-        changes = asset_changes()
         if dry_run:
-            self.stdout.write(f"Dry run: {changes.count()} device/VM changes would be applied to the asset store")
+            count = asset_changes().count()
+            self.stdout.write(f"Dry run: {count} device/VM changes would be applied to the asset store")
             return
-        applied, written, last_pk = 0, 0, 0
-        # Keyset pagination: each chunk is a bounded query, so memory does not grow with the changelog.
-        while batch := list(changes.filter(pk__gt=last_pk)[:CHUNK]):
-            written += apply_asset_changes(batch)
-            applied += len(batch)
-            last_pk = batch[-1].pk
+        applied, written = backfill_asset_changes(batch_size=CHUNK)
         self.stdout.write(
             self.style.SUCCESS(f"Applied {applied} device/VM changes; {written} asset record updates")
         )
