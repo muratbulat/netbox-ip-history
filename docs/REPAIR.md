@@ -19,6 +19,9 @@ reversible.
 - It adds the missing *Moved to another address* row of an address change recorded only at the new address.
   The move is proven by the IP change; owner names are added to it only with change-log evidence.
 - Events recorded live (at the time of the change) are never overwritten; only their blank fields are filled.
+- When only the event type differs from the derivation and the row already names the derived owner and interface,
+  the blank identity fields are filled (`supported_enrichment`) and the stored event type is kept; the manifest
+  lists it under `evidence.dropped`.
 
 Each planned change is classified:
 
