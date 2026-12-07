@@ -216,6 +216,31 @@ class ClassificationTests(RepairScenarioMixin, TestCase):
         (change,) = by_event(repair.plan(), event)
         self.assertEqual(change["classification"], C.AMBIGUOUS)
 
+    def reassigned_with_other_label(self, stored_owner):
+        """The address moved from vm-a to vm-b; 1.1.1 stored the move as "assigned", without identity."""
+        with TRACKING_OFF:
+            first, second = vm_iface("vm-a"), vm_iface("vm-b")
+            ip = new_ip("192.0.2.12/24", first)
+            edit(ip, assigned_object=second)
+        move = ip_change(ip).last()
+        event = legacy_row(move, event_type=E.ASSIGNED, owner_name=stored_owner, owner_type="virtualmachine",
+                           interface_name="eth0")
+        return event, second
+
+    def test_only_the_event_label_differs_identity_is_filled_and_the_label_kept(self):
+        event, second = self.reassigned_with_other_label("vm-b")
+        (change,) = by_event(repair.plan(), event)
+        self.assertEqual(change["classification"], C.SUPPORTED_ENRICHMENT)
+        self.assertEqual((change["after"]["owner_object_type"], change["after"]["owner_object_id"]),
+                         (VM, second.virtual_machine_id))
+        self.assertNotIn("event_type", change["after"])  # the stored label stays as recorded
+        self.assertEqual(change["evidence"]["dropped"], ["event_type"])
+
+    def test_label_and_owner_both_differ_stays_ambiguous(self):
+        event, _second = self.reassigned_with_other_label("vm-unrelated")
+        (change,) = by_event(repair.plan(), event)
+        self.assertEqual(change["classification"], C.AMBIGUOUS)
+
     def test_purged_objectchange_is_unrecoverable(self):
         event, _iface = self.stable_vm(address="192.0.2.31/24", name="vm-purged")
         ObjectChange.objects.filter(pk=int(event.source_record_id)).delete()

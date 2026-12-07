@@ -13,6 +13,9 @@ All notable changes to this project are documented here.
   (with `backfill_on_migrate`, as for IP changes). It is idempotent: a replay changes no row, and an older change
   never replaces a value captured later. Addresses stored without an owner by 1.1.1 or earlier are still
   corrected only by the reviewed `repair_ip_history` (see [docs/REPAIR.md](docs/REPAIR.md)).
+- `repair_ip_history` left a legacy event entirely untouched when only its event type differed from the change
+  log, even though it already named the derived owner: the owner identity stayed blank, so the asset was not
+  linked to that address. It now fills the blank identity fields of such an event and keeps the stored event type.
 
 ## [1.3.0] - 2026-12-07
 

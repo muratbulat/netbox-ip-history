@@ -446,6 +446,13 @@ def _classify(event, change, fact, resolver, result: Plan):
                 matched["event_type"] = event.event_type
             else:
                 unconfirmed.append("event_type")
+        if unconfirmed == ["event_type"] and _same_owner(event, fields) and fills:
+            # Only the event label is unproven, and the row already names the very owner the change log derives
+            # (same owner and interface names): the blank identity fields belong to that owner. Fill them and keep
+            # the stored event type, which stays as recorded.
+            _meta(event, fills, _backfill_provenance(event, fills, fields, provenance))
+            return C.SUPPORTED_ENRICHMENT, entry(C.SUPPORTED_ENRICHMENT, fills, {}, identity,
+                                                  dropped=["event_type"])
         if unconfirmed:
             return C.AMBIGUOUS, entry(C.AMBIGUOUS, fills, conflicts, identity,
                                        reason=f"no evidence the stored {', '.join(sorted(unconfirmed))} came from "
@@ -460,6 +467,13 @@ def _classify(event, change, fact, resolver, result: Plan):
     classification = C.CONFIRMED_CORRECTION if corrected else C.SUPPORTED_ENRICHMENT
     return classification, entry(classification, changes, {}, identity,
                                   matched=matched)
+
+
+def _same_owner(event, fields) -> bool:
+    """The stored row names the derived owner: equal, non-empty owner name and equal interface name."""
+    return bool(event.owner_name) and all(
+        _jsonable(getattr(event, f)) == _jsonable(fields.get(f) or "") for f in ("owner_name", "interface_name")
+    )
 
 
 def _backfill_provenance(event, changes, fields, provenance) -> str:
