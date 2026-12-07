@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-07
+
 ### Fixed
 - Devices and virtual machines changed or deleted before the plugin was installed, or before the upgrade to 1.2.0
   that added asset records, had no asset record: only later changes were captured, and the change-log backfill
