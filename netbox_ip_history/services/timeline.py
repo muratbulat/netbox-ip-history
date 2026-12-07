@@ -541,6 +541,46 @@ def describe_facts(change, lookup: ObjectLookup | None = None, resolver=None) ->
     return _describe(change, lookup, resolver, split_moves=True)
 
 
+def reassignment_departure(change, lookup: ObjectLookup | None, resolver) -> tuple | None:
+    """
+    The previous owner's departure for a reassignment, as a fact ``("-prev", fields, pre, identity)``, or None.
+
+    A reassignment (the same address and VRF moved from one assigned interface to another owner's) is recorded as
+    one event, for the new owner. When the previous assignment is older than the change log, nothing else records
+    that the previous owner held the address; this fact does, as an ``unassigned`` of the previous owner at the
+    change time. Only the repair adds it, and only where the previous owner has no record of the address (it is
+    not part of the normal recording, which would otherwise duplicate the release of every reassignment).
+    """
+    if resolver is None or _action(change) != "update":
+        return None
+    pre, post = _get(change, "prechange_data") or {}, _get(change, "postchange_data") or {}
+    if not (isinstance(pre, dict) and isinstance(post, dict)):
+        return None
+    before = (pre.get("assigned_object_type"), pre.get("assigned_object_id"))
+    after = (post.get("assigned_object_type"), post.get("assigned_object_id"))
+    if not (before[1] and after[1]) or before == after or _host_and_vrf(pre) != _host_and_vrf(post):
+        return None
+    when = _get(change, "time")
+    previous, current = resolver.identity(pre, when), resolver.identity(post, when)
+    if not previous or previous["owner_object_id"] is None or (
+        current and (current["owner_object_type"], current["owner_object_id"])
+        == (previous["owner_object_type"], previous["owner_object_id"])
+    ):
+        return None
+    lookup = lookup or ObjectLookup(resolve=False)
+    ip, prefix_length, _vrf = _host_and_vrf(pre)
+    details = change_details(pre, lookup, change)
+    if previous["resolved"]:
+        details["host_name"] = previous["owner_name"]
+        details["interface_name"] = previous["interface_name"] or details["interface_name"]
+    fields = _fields(
+        action="update", username=str(_get(change, "user_name") or ""), lookup=lookup, payload=pre,
+        details=details, owner_payload=pre, owner_details=details, identity=previous,
+        event_type=EventTypeChoices.UNASSIGNED, ip=ip, prefix_length=prefix_length, counterpart=None,
+    )
+    return ("-prev", fields, pre, previous)
+
+
 def _host_and_vrf(payload: dict) -> tuple[str | None, int | None, Any]:
     """(host address, prefix length, raw VRF) of an ipaddress payload."""
     try:

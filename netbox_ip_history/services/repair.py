@@ -63,7 +63,9 @@ LIVE_WINDOW = timedelta(seconds=120)
 BATCH_SIZE = 1000
 MANIFEST_FORMAT = "netbox-ip-history-repair-manifest/1"
 DEFAULT_CLASSES = (C.CONFIRMED_CORRECTION, C.SUPPORTED_ENRICHMENT)
-FINGERPRINT_RE = re.compile(r"^netbox-oc-(\d+)(-from)?$")
+FINGERPRINT_RE = re.compile(r"^netbox-oc-(\d+)(-from|-prev)?$")
+# Created rows: the previous address of a move (-from) and the previous owner of a reassignment (-prev).
+DEPARTURE_TYPES = {"-from": EventTypeChoices.MOVED_AWAY, "-prev": EventTypeChoices.UNASSIGNED}
 #: Session-level advisory lock key held by an apply or rollback: one repair run at a time per database.
 REPAIR_LOCK_KEY = int.from_bytes(hashlib.sha256(b"netbox_ip_history.repair").digest()[:8], "big", signed=True)
 
@@ -172,7 +174,7 @@ def _native_events():
     from ..models import HistoricalIPEvent
 
     return HistoricalIPEvent.objects.filter(
-        source__source_type=SourceTypeChoices.NETBOX, fingerprint__regex=r"^netbox-oc-[0-9]+(-from)?$"
+        source__source_type=SourceTypeChoices.NETBOX, fingerprint__regex=r"^netbox-oc-[0-9]+(-from|-prev)?$"
     )
 
 
@@ -268,7 +270,7 @@ def _plan_batch(events, result: Plan) -> None:
 
     from ..models import HistoricalIPEvent, HistoryRepairChange
     from .history_state import HistoryResolver
-    from .timeline import ObjectLookup, describe_facts
+    from .timeline import ObjectLookup, describe_facts, reassignment_departure
 
     parsed = []
     for event in events:
@@ -283,7 +285,7 @@ def _plan_batch(events, result: Plan) -> None:
         (p for c in changes.values() for p in (c.prechange_data, c.postchange_data)), interfaces=False
     )
     resolver = HistoryResolver(changes.values())
-    wanted = [f"netbox-oc-{pk}-from" for pk in changes]
+    wanted = [f"netbox-oc-{pk}{suffix}" for pk in changes for suffix in DEPARTURE_TYPES]
     departures = set(HistoricalIPEvent.objects.filter(fingerprint__in=wanted).values_list("fingerprint", flat=True))
     # A departure row an earlier apply created and someone deleted since is not offered again (OPS-D1);
     # rolling that apply back makes it eligible again.
@@ -293,6 +295,10 @@ def _plan_batch(events, result: Plan) -> None:
         ).values_list("after__fingerprint", flat=True)
     )
     facts = {pk: describe_facts(change, lookup, resolver) for pk, change in changes.items()}
+    for pk, change in changes.items():
+        if previous := reassignment_departure(change, lookup, resolver):
+            facts[pk] = [*facts[pk], previous]
+    held = _previous_owner_records(facts)
 
     for event, change_id, suffix in parsed:
         result.scanned += 1
@@ -302,26 +308,71 @@ def _plan_batch(events, result: Plan) -> None:
             continue
         fact = next((f for f in facts[change_id] if f[0] == suffix), None)
         if (
-            suffix == "" and not event.identity_provenance and len(facts[change_id]) == 2
+            suffix == "" and not event.identity_provenance and any(f[0] == "-from" for f in facts[change_id])
             and f"netbox-oc-{change_id}-from" not in departures
         ):
             # Only for legacy arrivals: a departure row deleted after a repair is not offered again.
             departure = next(f for f in facts[change_id] if f[0] == "-from")
             result.add(_departure_entry(event, change, departure, lookup))
             departures.add(f"netbox-oc-{change_id}-from")
+        previous = next((f for f in facts[change_id] if f[0] == "-prev"), None)
+        if (
+            suffix == "" and previous is not None and f"netbox-oc-{change_id}-prev" not in departures
+            and previous[3]["provenance"] in (ProvenanceChoices.RECORDED, ProvenanceChoices.CHANGELOG)
+            and not held.get(change_id)
+        ):
+            # Only where the previous owner is proven by the change log and has no record of this address at or
+            # before the change: otherwise its holding is already recorded, or the owner is not known.
+            result.add(_departure_entry(event, change, previous, lookup))
+            departures.add(f"netbox-oc-{change_id}-prev")
         classification, entry = _classify(event, change, fact, resolver, result)
         result.counts[classification] += 1
         if entry is not None:
             result.add(entry)
 
 
+def _previous_owner_records(facts) -> dict[int, bool]:
+    """
+    For each reassignment's previous owner: does any native event record it at this address and VRF, at or before
+    the change? By identity, or by name for rows still without identity (one query for the batch).
+    """
+    from core.models import ObjectChange
+    from django.db.models import Q
+
+    wanted = {pk: f for pk, items in facts.items() for f in items if f[0] == "-prev"}
+    if not wanted:
+        return {}
+    match = Q()
+    for _suffix, fields, _payload, identity in wanted.values():
+        match |= Q(ip_address=fields["ip_address"]) & (
+            Q(owner_object_type=identity["owner_object_type"], owner_object_id=identity["owner_object_id"])
+            | Q(owner_object_id=None, owner_name=fields["owner_name"], owner_type=fields["owner_type"])
+        )
+    rows = list(
+        _native_events().filter(match).exclude(fingerprint__endswith="-prev").values_list(
+            "ip_address", "vrf_name", "owner_object_type", "owner_object_id", "owner_name", "timestamp"
+        )
+    )
+    times = dict(ObjectChange.objects.filter(pk__in=list(wanted)).values_list("pk", "time"))
+    result = {}
+    for pk, (_suffix, fields, _payload, identity) in wanted.items():
+        key = (identity["owner_object_type"], identity["owner_object_id"])
+        result[pk] = any(
+            _same_ip(ip, fields["ip_address"]) and vrf == fields["vrf_name"] and when <= times[pk]
+            and ((otype, oid) == key or (oid is None and name == fields["owner_name"]))
+            for ip, vrf, otype, oid, name, when in rows
+        )
+    return result
+
+
 def _departure_entry(arrival, change, fact, lookup) -> dict:
-    """The ``moved_away`` row the current recording writes for this move (same content as signals.py)."""
+    """The departure row the repair creates: a move's ``moved_away`` (-from) or a reassignment's previous owner
+    (-prev, ``unassigned``)."""
     from .timeline import native_vrf_identity
 
-    _suffix, fields, payload, identity = fact
+    suffix, fields, payload, identity = fact
     vrf_id, vrf_rd = native_vrf_identity(payload, lookup)
-    fingerprint = f"netbox-oc-{change.pk}-from"
+    fingerprint = f"netbox-oc-{change.pk}{suffix}"
     after = {key: _jsonable(value) for key, value in fields.items()}
     after.update(
         vrf_id=vrf_id, vrf_rd=vrf_rd, timestamp=_jsonable(change.time), source_id=arrival.source_id,
@@ -346,7 +397,8 @@ def _departure_entry(arrival, change, fact, lookup) -> dict:
             "change_id": change.pk,
             "provenance": identity["provenance"] if identity else ProvenanceChoices.UNKNOWN,
             "arrival_event_pk": arrival.pk,
-            "reason": "legacy address move recorded only at the new address",
+            "reason": "legacy address move recorded only at the new address" if suffix == "-from"
+            else "reassignment recorded only for the new owner; the previous owner has no record of this address",
         },
     }
 
@@ -385,7 +437,7 @@ def _classify(event, change, fact, resolver, result: Plan):
             conflicts[field] = derived
 
     weak = provenance in (ProvenanceChoices.CURRENT, ProvenanceChoices.UNKNOWN)
-    departure = event.fingerprint.endswith("-from")
+    departure = event.fingerprint.endswith(tuple(DEPARTURE_TYPES))
     if provenance == ProvenanceChoices.UNKNOWN or (departure and weak):
         # Departure rows (as created by _departure_entry) never take owner details from current-inventory
         # evidence: the move is proven by the ipaddress change, the previous owner is not.
@@ -621,10 +673,10 @@ def _validate_change(entry) -> None:
         match = FINGERPRINT_RE.match(str(after.get("fingerprint") or ""))
         if (
             not match or not match.group(2) or after.get("source_record_id") != match.group(1)
-            or after.get("event_type") != EventTypeChoices.MOVED_AWAY or not set(after) <= CREATE_FIELDS
+            or after.get("event_type") != DEPARTURE_TYPES[match.group(2)] or not set(after) <= CREATE_FIELDS
             or entry.get("fingerprint") != after.get("fingerprint")
         ):
-            raise RepairError(f"Manifest create {entry.get('fingerprint')} is not a departure row of a native move")
+            raise RepairError(f"Manifest create {entry.get('fingerprint')} is not a departure row of a native change")
     else:
         raise RepairError(f"Unknown manifest action {action!r}")
 
@@ -895,6 +947,11 @@ def _departure_mismatch(after: dict, change) -> str | None:
         return "the change has no previous address"
     if not _same_ip(after.get("ip_address"), host) or after.get("prefix_length") != length:
         return "the departure address differs from the change's previous address"
+    if str(after.get("fingerprint") or "").endswith("-prev"):
+        post = change.postchange_data if isinstance(change.postchange_data, dict) else {}
+        before = (pre.get("assigned_object_type"), pre.get("assigned_object_id"))
+        if not before[1] or before == (post.get("assigned_object_type"), post.get("assigned_object_id")):
+            return "the change is not a reassignment from an assigned interface"
     return None
 
 

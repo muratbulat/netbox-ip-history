@@ -16,6 +16,12 @@ All notable changes to this project are documented here.
 - `repair_ip_history` left a legacy event entirely untouched when only its event type differed from the change
   log, even though it already named the derived owner: the owner identity stayed blank, so the asset was not
   linked to that address. It now fills the blank identity fields of such an event and keeps the stored event type.
+- A reassignment from one owner's interface to another's was recorded only for the new owner. When the previous
+  owner's assignment was older than the change log, nothing recorded that it held the address, so a deleted
+  machine whose address was reassigned before its deletion was not linked to that address. `repair_ip_history` now
+  plans the previous owner's release (`unassigned` at the change time, fingerprint `netbox-oc-<id>-prev`), but
+  only where the change log proves the previous owner and no event records it at that address. In the ownership
+  periods, a release and a takeover by another owner in the same change end the earlier period as `reassigned`.
 
 ## [1.3.0] - 2026-12-07
 
