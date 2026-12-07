@@ -30,7 +30,7 @@ from netbox_ip_history.services.recovery import recovery_lookup
 from .helpers import make_device
 from .qa_helpers import GrantMixin, plugin_config, tracked
 from .test_recovery_lookup import delete
-from .test_w2_resolver import edit, new_ip, vm_iface
+from .test_w2_resolver import edit, make_cluster, new_ip, vm_iface
 from .test_w3_repair import legacy_row
 
 VM = "virtualization.virtualmachine"
@@ -248,3 +248,71 @@ class PermissionTests(GrantMixin, MigrateBase):
     def test_with_asset_permission_it_is_found(self):
         self.grant("historicalasset", ["view"])
         self.assertIn((VM, self.vm_pk), found("secret-01", self.user))
+
+
+class DecommissioningLifecycleTests(MigrateBase):
+    """
+    A synchronised VM's decommissioning, as an inventory sync records it in separate cycles: the VM is powered off,
+    a later cycle removes its address (unassigned or deleted) while the VM stays, the address may go to another VM,
+    the VM may be renamed, and a still later cycle deletes the VM. Another VM with the same name exists in another
+    cluster (vCenter), and the name is reused afterwards. The deleted VM must still be found, by any of its names,
+    with the address it held and the period it held it, and nothing that belonged to the other VMs.
+    """
+
+    def run_lifecycle(self, removal):
+        vc1, vc2 = make_cluster("vcenter-1"), make_cluster("vcenter-2")
+        iface = vm_iface("app-x", cluster=vc1)
+        self.vm_pk = iface.virtual_machine_id
+        ip = new_ip("192.0.2.150/24", iface)
+        twin = vm_iface("app-x", cluster=vc2)  # same name, other vCenter, at the same time
+        new_ip("192.0.2.151/24", twin)
+        vm = VirtualMachine.objects.get(pk=self.vm_pk)
+        edit(vm, status="offline")  # powered off
+        other = vm_iface("app-y", cluster=vc1)
+        if removal == "unassign":  # a later sync cycle removes the address from the VM
+            edit(IPAddress.objects.get(pk=ip.pk), assigned_object=None)
+            self.removed = ObjectChange.objects.filter(
+                changed_object_type__model="ipaddress", changed_object_id=ip.pk).latest("pk")
+            edit(IPAddress.objects.get(pk=ip.pk), assigned_object=other)  # the address is reused
+        else:
+            delete(IPAddress.objects.get(pk=ip.pk))
+            self.removed = change_of("ipaddress", ip.pk, "delete")
+            new_ip("192.0.2.150/24", other)  # the address is reused
+        edit(VirtualMachine.objects.get(pk=self.vm_pk), name="app-x-retired")  # renamed before deletion
+        delete(iface)
+        delete(VirtualMachine.objects.get(pk=self.vm_pk))  # a still later cycle deletes the VM
+        vm_iface("app-x", cluster=vc1)  # the name is reused
+        self.twin_pk = twin.virtual_machine_id
+
+    def assert_recoverable(self, end_reason):
+        for name in ("app-x", "app-x-retired"):
+            with self.subTest(name=name):
+                matches = found(name)
+                item = matches[(VM, self.vm_pk)]
+                self.assertTrue(item["deleted"])
+                (held,) = item["addresses"]  # never the twin's 192.0.2.151
+                self.assertEqual(held["ip_address"], "192.0.2.150")
+                (period,) = held["periods"]  # never app-y's later period
+                self.assertEqual((period["end"], period["end_reason"]), (self.removed.time, end_reason))
+        twin = found("app-x")[(VM, self.twin_pk)]
+        self.assertEqual([a["ip_address"] for a in twin["addresses"]], ["192.0.2.151"])
+
+    def test_address_unassigned_before_deletion_live(self):
+        self.run_lifecycle("unassign")
+        self.assert_recoverable(EventTypeChoices.UNASSIGNED)
+
+    def test_address_deleted_before_deletion_live(self):
+        self.run_lifecycle("delete")
+        self.assert_recoverable(EventTypeChoices.DELETED)
+
+    def test_address_unassigned_before_deletion_from_the_change_log(self):
+        self.run_lifecycle("unassign")
+        forget_plugin_history()
+        self.send_migrate()
+        self.assert_recoverable(EventTypeChoices.UNASSIGNED)
+
+    def test_address_deleted_before_deletion_from_the_change_log(self):
+        self.run_lifecycle("delete")
+        forget_plugin_history()
+        self.send_migrate()
+        self.assert_recoverable(EventTypeChoices.DELETED)
