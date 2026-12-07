@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Fixed
+- Devices and virtual machines changed or deleted before the plugin was installed, or before the upgrade to 1.2.0
+  that added asset records, had no asset record: only later changes were captured, and the change-log backfill
+  ran only by hand (`import_ip_history --assets`). A deleted machine that never held an address could not be
+  found at all, and one whose address events were recorded by an older version without an owner could not be
+  found either. `migrate` now also records asset records from every retained Device/VirtualMachine change
+  (with `backfill_on_migrate`, as for IP changes). It is idempotent: a replay changes no row, and an older change
+  never replaces a value captured later. Addresses stored without an owner by 1.1.1 or earlier are still
+  corrected only by the reviewed `repair_ip_history` (see [docs/REPAIR.md](docs/REPAIR.md)).
+
 ## [1.3.0] - 2026-12-07
 
 Native NetBox user interface, and an identity-scoped address list for historical assets. No migrations, and no

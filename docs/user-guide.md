@@ -117,8 +117,8 @@ and *Moved from another address* on B.
 
 **IP History → Assets** keeps a record of every NetBox device and virtual machine: its names over
 time, inventory status changes (NetBox status, not power state), cluster, site, serial number and
-when and by whom it was deleted. It is filled as changes happen; record the changes still in
-NetBox's changelog with:
+when and by whom it was deleted. It is filled as changes happen, and `migrate` records the changes
+still in NetBox's changelog (with `backfill_on_migrate`). To record them without a migrate:
 
 ```shell
 python manage.py import_ip_history --assets [--dry-run]

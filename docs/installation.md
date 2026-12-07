@@ -85,9 +85,12 @@ sudo systemctl restart netbox netbox-rq
 
 `migrate` also records any IP address changes already in NetBox's change log that the plugin
 hasn't seen yet (for example, history from before installation) and adds them to global
-search, so no `reindex` is needed. On instances with a very large change log the first run
+search, so no `reindex` is needed. It also records the asset records (names, status history,
+deletion) of every device and virtual machine in the change log, so deleted machines can be
+found even if they never held an address. On instances with a very large change log the first run
 can take a while; set `backfill_on_migrate` to `False` and run
-`python manage.py import_ip_history --native` at a convenient time instead.
+`python manage.py import_ip_history --native` and `python manage.py import_ip_history --assets`
+at a convenient time instead.
 
 Both record only changes not yet recorded (`--native --dry-run` shows how many are pending).
 Recorded events are never rewritten: renaming or deleting a device, VM, interface, tenant or VRF
@@ -139,8 +142,9 @@ Going from 1.1.1 (or earlier) straight to 1.3.0 follows these notes: migrations 
 - After upgrading, run `python manage.py reindex netbox_ip_history` when `enable_global_search` is on.
 - 1.2.0 declares `max_version = "4.7.99"`: NetBox 4.8 will refuse to load it until a tested release.
 - The events `q` API parameter now uses the free-text syntax (see the [changelog](../CHANGELOG.md)).
-- Optional: `python manage.py import_ip_history --assets` records asset records for changes still in the
-  change log, and `observe_ip_inventory` records the current inventory as observations.
+- With `backfill_on_migrate` (default), `migrate` records asset records for device/VM changes still in the
+  change log (from the next release; with 1.2.0 and 1.3.0 run `python manage.py import_ip_history --assets`).
+  Optional: `observe_ip_inventory` records the current inventory as observations.
 
 Upgrading never runs a history repair or an inventory observation by itself. Installations that ran
 1.1.1 or earlier can review and repair older records separately: see [REPAIR.md](REPAIR.md).
