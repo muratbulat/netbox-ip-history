@@ -286,7 +286,10 @@ def apply_asset_changes(changes, source=None, live: bool = False) -> int:
 
 def backfill_asset_changes(batch_size: int = 1000) -> tuple[int, int]:
     """
-    Fold every retained Device/VirtualMachine ObjectChange into the asset store; returns (changes, assets changed).
+    Fold every retained Device/VirtualMachine ObjectChange into the asset store.
+
+    Returns (changes read, record updates); updates are counted per batch, so an asset whose changes span several
+    batches counts once per batch that changed it, and a replay returns 0.
 
     Changes logged before the plugin was installed, or before an upgrade to the version that added asset records,
     are otherwise never recorded: live capture only sees later changes. Replaying already applied changes changes

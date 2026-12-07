@@ -199,7 +199,7 @@ class IdempotenceAndSettingsTests(MigrateBase):
     def test_summary_when_verbose(self):
         out = io.StringIO()
         self.send_migrate(stdout=out, verbosity=1)
-        self.assertIn("updated 1 historical asset record(s) from the change log", out.getvalue())
+        self.assertIn("applied 2 device/VM change(s) to historical asset records (1 record update(s))", out.getvalue())
 
     @override_settings(PLUGINS_CONFIG=plugin_config(backfill_on_migrate=False))
     def test_backfill_setting_off_records_nothing(self):
