@@ -558,8 +558,9 @@ def reassignment_departure(change, lookup: ObjectLookup | None, resolver) -> tup
         return None
     before = (pre.get("assigned_object_type"), pre.get("assigned_object_id"))
     after = (post.get("assigned_object_type"), post.get("assigned_object_id"))
-    if not (before[1] and after[1]) or before == after or _host_and_vrf(pre) != _host_and_vrf(post):
-        return None
+    (old_ip, _old_length, old_vrf), (new_ip, _new_length, new_vrf) = _host_and_vrf(pre), _host_and_vrf(post)
+    if not (before[1] and after[1]) or before == after or not old_ip or (old_ip, old_vrf) != (new_ip, new_vrf):
+        return None  # the same address (a changed mask included) in the same VRF; a move is recorded as such
     when = _get(change, "time")
     previous, current = resolver.identity(pre, when), resolver.identity(post, when)
     if not previous or previous["owner_object_id"] is None or (
