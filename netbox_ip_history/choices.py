@@ -1,4 +1,5 @@
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from utilities.choices import ChoiceSet
 
 
@@ -24,11 +25,11 @@ class EventTypeChoices(ChoiceSet):
     OBSERVED = "observed"
 
     CHOICES = [
-        (CREATED, _("Created"), "green"),
-        (DELETED, _("Deleted"), "red"),
+        (CREATED, pgettext_lazy("ip history", "Created"), "green"),
+        (DELETED, pgettext_lazy("ip history", "Deleted"), "red"),
         (UPDATED, _("Updated"), "blue"),
-        (ASSIGNED, _("Assigned"), "green"),
-        (UNASSIGNED, _("Unassigned"), "red"),
+        (ASSIGNED, pgettext_lazy("ip history", "Assigned"), "green"),
+        (UNASSIGNED, pgettext_lazy("ip history", "Unassigned"), "red"),
         (REASSIGNED, _("Reassigned"), "cyan"),
         (HOSTNAME_CHANGED, _("Hostname changed"), "azure"),
         (DNS_CHANGED, _("DNS changed"), "azure"),
@@ -101,13 +102,13 @@ class SourceTypeChoices(ChoiceSet):
     OTHER = "other"
 
     CHOICES = [
-        (NETBOX, "NetBox (native)"),
+        (NETBOX, _("NetBox (native)")),
         (GENERIC_CSV, "CSV"),
         (GENERIC_JSON, "JSON"),
         (GESTIOIP, "GestióIP"),
         (PHPIPAM, "phpIPAM"),
         (INFOBLOX, "Infoblox NIOS"),
-        (NETBOX_EXPORT, "NetBox changelog export"),
+        (NETBOX_EXPORT, _("NetBox changelog export")),
         (BLUECAT, "BlueCat Address Manager"),
         (DEVICE42, "Device42"),
         (EFFICIENTIP, "EfficientIP SOLIDserver"),
@@ -154,7 +155,7 @@ class ImportStatusChoices(ChoiceSet):
 
     CHOICES = [
         (PENDING, _("Pending"), "cyan"),
-        (RUNNING, _("Running"), "blue"),
+        (RUNNING, pgettext_lazy("ip history", "Running"), "blue"),
         (COMPLETED, _("Completed"), "green"),
         (FAILED, _("Failed"), "red"),
         (ROLLED_BACK, _("Rolled back"), "gray"),
@@ -197,5 +198,5 @@ class RepairActionChoices(ChoiceSet):
 
     CHOICES = [
         (UPDATE, _("Update")),
-        (CREATE, _("Create")),
+        (CREATE, pgettext_lazy("ip history", "Create")),
     ]

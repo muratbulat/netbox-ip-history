@@ -465,7 +465,7 @@ class TurkishTests(UITestCase):
             response = self.client.get(TIMELINE, {"mode": "recovery", "q": "192.0.2.10"},
                                        headers={"accept-language": "tr"})
         self.assertContains(response, "IP adresi, VM adı, cihaz adı, UUID, seri no...")
-        self.assertContains(response, "Sahiplik dönemi")
+        self.assertContains(response, "IP kullanım dönemi")
         self.assertContains(response, "Envanter durumu")
         self.assertNotRegex(response.content.decode(), r"<th[^>]*>Ownership period</th>")
 

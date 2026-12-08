@@ -14,6 +14,8 @@ address change's time. Anything the file cannot prove stays blank.
 from collections import defaultdict
 from datetime import datetime
 
+from django.utils.translation import gettext_lazy as _
+
 from ..choices import EventTypeChoices, ProvenanceChoices
 from ..services.timeline import INTERFACE, VMINTERFACE, ObjectLookup, describe_change, resolve_assigned_object_type
 from .base import BaseImporter, Capability, SupportLevel
@@ -140,7 +142,7 @@ class RemoteObjects:
 
 class NetBoxExportImporter(BaseImporter):
     source_type = "netbox_export"
-    display_name = "NetBox changelog export"
+    display_name = _("NetBox changelog export")
     support_level = SupportLevel.NATIVE
     capabilities = frozenset(
         {Capability.ADDRESSES, Capability.VRFS, Capability.DNS, Capability.INTERFACES, Capability.HISTORY}

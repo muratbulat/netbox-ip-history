@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from netbox.ui import actions, layout, panels
 
 __all__ = (
@@ -63,7 +64,7 @@ class AddressTimelinePanel(panels.ContextTablePanel):
         if obj is not None:
             vrf = obj.vrf
             # As NetBox names the VRF on the address page itself (its breadcrumb): "name (RD)".
-            label = str(vrf) if vrf is not None else _("Global")
+            label = str(vrf) if vrf is not None else pgettext_lazy("ip history", "Global")
             ctx["title"] = _("Timeline ({vrf})").format(vrf=label)
         return ctx
 
@@ -142,7 +143,7 @@ def ip_tab_layout():
                 # A ContextTablePanel's actions see only request/object/perms: parameters come from the IP address.
                 AddressTimelinePanel(
                     "timeline_table",
-                    title=_("Timeline"),
+                    title=pgettext_lazy("ip history", "Timeline"),
                     actions=[
                         ContextLinkAction(
                             f"plugins:{PLUGIN}:timeline",

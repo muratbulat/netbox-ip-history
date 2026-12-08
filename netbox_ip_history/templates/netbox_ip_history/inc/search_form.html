@@ -14,13 +14,13 @@ Context: search_query, search_preserved_params, search_clear_url, pending_native
     {% if search_modes %}
       <div class="btn-group" role="group" aria-label="{% trans "Search mode" %}" id="ip-history-modes">
         <input type="radio" class="btn-check" name="mode" id="ip-history-mode-timeline" value="timeline" autocomplete="off"{% if search_mode != "recovery" %} checked{% endif %} />
-        <label class="btn btn-outline-secondary" for="ip-history-mode-timeline">{% trans "Timeline" %}</label>
+        <label class="btn btn-outline-secondary" for="ip-history-mode-timeline">{% trans "Timeline" context "ip history" %}</label>
         <input type="radio" class="btn-check" name="mode" id="ip-history-mode-recovery" value="recovery" autocomplete="off"{% if search_mode == "recovery" %} checked{% endif %} />
         <label class="btn btn-outline-secondary" for="ip-history-mode-recovery">{% trans "Recovery lookup" %}</label>
       </div>
     {% endif %}
     <input type="search" name="q" id="ip-history-q" class="form-control" value="{{ search_query }}"
-           maxlength="512" autocomplete="off" aria-label="{% trans "Search" %}"
+           maxlength="512" autocomplete="off" aria-label="{% trans "Search" context "ip history" %}"
            placeholder="{% if search_mode == "recovery" %}{% trans "IP address, VM name, device name, UUID, serial..." %}{% else %}{% trans "Search IP, hostname, MAC, VRF, tenant..." %}{% endif %}" />
     {% if search_modes %}
       <input type="datetime-local" name="at" id="ip-history-at" value="{{ search_at_form.at.value|default:'' }}"
@@ -36,10 +36,10 @@ Context: search_query, search_preserved_params, search_clear_url, pending_native
       <span class="visually-hidden">{% trans "Search syntax" %}</span>
     </button>
     <button type="submit" class="btn btn-primary">
-      <i class="mdi mdi-magnify" aria-hidden="true"></i> {% trans "Search" %}
+      <i class="mdi mdi-magnify" aria-hidden="true"></i> {% trans "Search" context "ip history" %}
     </button>
     <a href="{{ search_clear_url }}" class="btn btn-outline-secondary d-inline-flex align-items-center" id="ip-history-clear">
-      <i class="mdi mdi-close" aria-hidden="true"></i> {% trans "Clear" %}
+      <i class="mdi mdi-close" aria-hidden="true"></i> {% trans "Clear" context "ip history" %}
     </a>
     {% if search_filters_template %}
       <button type="button" class="btn btn-outline-secondary{% if search_mode == "recovery" %} d-none{% endif %}" id="ip-history-filters-toggle"

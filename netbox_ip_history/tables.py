@@ -1,5 +1,6 @@
 import django_tables2 as tables
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from django_tables2.data import TableQuerysetData
 from django_tables2.rows import BoundRows
 from netbox.tables import NetBoxTable, columns
@@ -18,13 +19,13 @@ __all__ = ("HistoricalAssetTable", "HistoricalIPEventTable", "ImportJobTable", "
 
 
 class ImportSourceTable(NetBoxTable):
-    name = tables.Column(verbose_name=_("Name"), linkify=True)
+    name = tables.Column(verbose_name=pgettext_lazy("ip history", "Name"), linkify=True)
     source_type = columns.ChoiceFieldColumn(verbose_name=_("Type"))
     enabled = columns.BooleanColumn(verbose_name=_("Enabled"))
     job_count = columns.LinkedCountColumn(
         viewname="plugins:netbox_ip_history:importjob_list",
         url_params={"source_id": "pk"},
-        verbose_name=_("Jobs"),
+        verbose_name=pgettext_lazy("ip history", "Jobs"),
     )
     event_count = columns.LinkedCountColumn(
         viewname="plugins:netbox_ip_history:historicalipevent_list",
@@ -43,7 +44,7 @@ class ImportSourceTable(NetBoxTable):
 
 
 class ImportJobTable(NetBoxTable):
-    id = tables.Column(verbose_name=_("ID"), linkify=True)
+    id = tables.Column(verbose_name=pgettext_lazy("ip history", "ID"), linkify=True)
     source = tables.Column(verbose_name=_("Source"), linkify=True)
     status = columns.ChoiceFieldColumn(verbose_name=_("Status"))
     user = tables.Column(verbose_name=_("User"))
@@ -99,8 +100,8 @@ class _RedactingTable(NetBoxTable):
 class HistoricalIPEventTable(_RedactingTable):
     timestamp = columns.DateTimeColumn(verbose_name=_("Timestamp"), linkify=True)
     undated = columns.BooleanColumn(verbose_name=_("Undated"), false_mark=None)
-    ip_address = tables.Column(verbose_name=_("IP Address"), linkify=True)
-    event_type = columns.ChoiceFieldColumn(verbose_name=_("Event"))
+    ip_address = tables.Column(verbose_name=pgettext_lazy("ip history", "IP Address"), linkify=True)
+    event_type = columns.ChoiceFieldColumn(verbose_name=pgettext_lazy("ip history", "Event"))
     source = tables.Column(verbose_name=_("Source"), linkify=True)
     import_job = tables.Column(verbose_name=_("Import Job"), linkify=True)
     related_netbox_ip = tables.Column(verbose_name=_("NetBox IP"), linkify=True)
@@ -135,7 +136,7 @@ ASSET_TYPE_LABELS = dict(ASSET_TYPE_CHOICES)
 class HistoricalAssetTable(_RedactingTable):
     """Read-only: recorded asset history has no edit or delete actions."""
 
-    name = tables.Column(verbose_name=_("Name"), linkify=True)
+    name = tables.Column(verbose_name=pgettext_lazy("ip history", "Name"), linkify=True)
     object_type = tables.Column(verbose_name=_("Type"))
     object_id = tables.Column(verbose_name=_("Object ID"))
     source = tables.Column(verbose_name=_("Source"), linkify=True)

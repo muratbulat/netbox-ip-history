@@ -31,7 +31,7 @@ reduced to one; "unknown" means no recorded evidence covers that time.
       </tr>
       {% for row in inv_at.rows %}
         <tr>
-          <th scope="row">{% if inv_at.rows|length > 1 %}{% trans "Candidate" %}{% else %}{% trans "Owner" %}{% endif %}</th>
+          <th scope="row">{% if inv_at.rows|length > 1 %}{% trans "Candidate" %}{% else %}{% trans "Owner" context "ip history" %}{% endif %}</th>
           <td>
             {% if row.url %}<a href="{{ row.url }}">{{ row.name }}</a>{% else %}{{ row.name|default:"—" }}{% endif %}
             <span class="text-secondary">{{ row.type }}{% if row.source %} · {{ row.source }}{% endif %}</span>

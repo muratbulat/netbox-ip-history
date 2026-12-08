@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from netbox.models import NetBoxModel
 from netbox.models.features import JobsMixin
 
@@ -126,8 +127,8 @@ class ImportJob(JobsMixin, NetBoxModel):
     source = models.ForeignKey(
         to=ImportSource, on_delete=models.PROTECT, related_name="jobs", verbose_name=_("source")
     )
-    started = models.DateTimeField(verbose_name=_("started"), auto_now_add=True)
-    completed = models.DateTimeField(verbose_name=_("completed"), null=True, blank=True)
+    started = models.DateTimeField(verbose_name=pgettext_lazy("ip history", "started"), auto_now_add=True)
+    completed = models.DateTimeField(verbose_name=pgettext_lazy("ip history", "completed"), null=True, blank=True)
     status = models.CharField(
         verbose_name=_("status"), max_length=20, choices=ImportStatusChoices, default=ImportStatusChoices.PENDING
     )
@@ -207,7 +208,7 @@ class HistoricalIPEvent(NetBoxModel):
     dns_name = models.CharField(verbose_name=_("DNS name"), max_length=255, blank=True)
     description = models.TextField(verbose_name=_("description"), blank=True)
     owner_type = models.CharField(max_length=64, blank=True)
-    owner_name = models.CharField(verbose_name=_("owner"), max_length=255, blank=True)
+    owner_name = models.CharField(verbose_name=pgettext_lazy("ip history", "owner"), max_length=255, blank=True)
     interface_name = models.CharField(verbose_name=_("interface"), max_length=255, blank=True)
     mac_address = models.CharField(verbose_name=_("MAC address"), max_length=64, blank=True)
     device_name = models.CharField(verbose_name=_("device"), max_length=255, blank=True)
@@ -313,7 +314,7 @@ class HistoricalAsset(NetBoxModel):
     names = models.JSONField(verbose_name=_("names"), default=list, blank=True)
     cluster_name = models.CharField(verbose_name=_("cluster"), max_length=255, blank=True)
     cluster_id = models.BigIntegerField(verbose_name=_("cluster ID"), null=True, blank=True)
-    site_name = models.CharField(verbose_name=_("site"), max_length=255, blank=True)
+    site_name = models.CharField(verbose_name=pgettext_lazy("ip history", "site"), max_length=255, blank=True)
     location_name = models.CharField(verbose_name=_("location"), max_length=255, blank=True)
     tenant_name = models.CharField(verbose_name=_("tenant"), max_length=255, blank=True)
     role_name = models.CharField(verbose_name=_("role"), max_length=255, blank=True)
@@ -358,8 +359,8 @@ class HistoricalAsset(NetBoxModel):
 class HistoryRepairRun(models.Model):
     """One run of the history repair command (dry run, apply or rollback); command-only."""
 
-    created = models.DateTimeField(verbose_name=_("created"), auto_now_add=True)
-    started = models.DateTimeField(verbose_name=_("started"), null=True, blank=True)
+    created = models.DateTimeField(verbose_name=pgettext_lazy("ip history", "created"), auto_now_add=True)
+    started = models.DateTimeField(verbose_name=pgettext_lazy("ip history", "started"), null=True, blank=True)
     finished = models.DateTimeField(verbose_name=_("finished"), null=True, blank=True)
     mode = models.CharField(verbose_name=_("mode"), max_length=16, choices=RepairModeChoices)
     status = models.CharField(
@@ -389,16 +390,18 @@ class HistoryRepairChange(models.Model):
     )
     event = models.ForeignKey(
         to=HistoricalIPEvent, on_delete=models.SET_NULL, related_name="+", null=True, blank=True,
-        verbose_name=_("event"),
+        verbose_name=pgettext_lazy("ip history", "event"),
     )
     # Survives deletion of the event.
     event_pk = models.BigIntegerField(verbose_name=_("event ID"), null=True, blank=True)
-    action = models.CharField(verbose_name=_("action"), max_length=16, choices=RepairActionChoices)
+    action = models.CharField(
+        verbose_name=pgettext_lazy("ip history", "action"), max_length=16, choices=RepairActionChoices
+    )
     classification = models.CharField(
         verbose_name=_("classification"), max_length=32, choices=RepairClassificationChoices
     )
-    before = models.JSONField(verbose_name=_("before"), default=dict, blank=True)
-    after = models.JSONField(verbose_name=_("after"), default=dict, blank=True)
+    before = models.JSONField(verbose_name=pgettext_lazy("ip history", "before"), default=dict, blank=True)
+    after = models.JSONField(verbose_name=pgettext_lazy("ip history", "after"), default=dict, blank=True)
     evidence = models.JSONField(verbose_name=_("evidence"), default=dict, blank=True)
     applied = models.BooleanField(verbose_name=_("applied"), default=False)
     rolled_back = models.BooleanField(verbose_name=_("rolled back"), default=False)

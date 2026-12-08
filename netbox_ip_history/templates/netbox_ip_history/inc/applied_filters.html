@@ -13,7 +13,7 @@ search text that is the subject of the page; here it keeps them (applied_filters
     {% endfor %}
     {% if applied_filters|length > 1 %}
       <a href="{{ applied_filters_clear_url }}" class="badge rounded-pill text-bg-danger text-decoration-none me-1">
-        <i class="mdi mdi-tag-off" aria-hidden="true"></i> {% trans "Clear all" %}
+        <i class="mdi mdi-tag-off" aria-hidden="true"></i> {% trans "Clear all" context "ip history" %}
       </a>
     {% endif %}
   </div>

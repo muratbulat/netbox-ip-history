@@ -1,4 +1,5 @@
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from netbox.plugins import PluginMenu, PluginMenuButton, PluginMenuItem
 
 menu = PluginMenu(
@@ -10,7 +11,7 @@ menu = PluginMenu(
             (
                 PluginMenuItem(
                     link="plugins:netbox_ip_history:timeline",
-                    link_text=_("Timeline"),
+                    link_text=pgettext_lazy("ip history", "Timeline"),
                     permissions=["netbox_ip_history.view_historicalipevent"],
                 ),
                 PluginMenuItem(
@@ -36,7 +37,7 @@ menu = PluginMenu(
             ),
         ),
         (
-            _("Import"),
+            pgettext_lazy("ip history", "Import"),
             (
                 PluginMenuItem(
                     link="plugins:netbox_ip_history:import",

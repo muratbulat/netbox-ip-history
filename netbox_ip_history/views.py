@@ -12,7 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from django.utils.translation import ngettext
+from django.utils.translation import ngettext, pgettext_lazy
 from django.views.generic import View
 from extras.ui.panels import CustomFieldsPanel, TagsPanel
 from ipam.models import IPAddress
@@ -61,63 +61,76 @@ class PermissionRequiredView(ContentTypePermissionRequiredMixin, View):
 #
 
 class ImportSourcePanel(panels.ObjectAttributesPanel):
-    name = attrs.TextAttr("name")
-    slug = attrs.TextAttr("slug", style="font-monospace")
+    name = attrs.TextAttr("name", label=pgettext_lazy("ip history", "Name"))
+    slug = attrs.TextAttr("slug", style="font-monospace", label=pgettext_lazy("ip history", "Slug"))
     source_type = attrs.ChoiceAttr("source_type", label=_("Type"))
-    enabled = attrs.BooleanAttr("enabled")
+    enabled = attrs.BooleanAttr("enabled", label=pgettext_lazy("ip history", "Enabled"))
     source_timezone = attrs.TextAttr("source_timezone", label=_("Timezone"))
     date_order = attrs.ChoiceAttr("date_order", label=_("Date order"))
     source_priority = attrs.NumericAttr("source_priority", label=_("Priority"))
-    description = attrs.TextAttr("description")
+    description = attrs.TextAttr("description", label=pgettext_lazy("ip history", "Description"))
 
 
 class ImportJobPanel(panels.ObjectAttributesPanel):
-    source = attrs.RelatedObjectAttr("source", linkify=True)
-    status = attrs.ChoiceAttr("status")
-    import_mode = attrs.ChoiceAttr("import_mode", label=_("Mode"))
-    user = attrs.TextAttr("user")
-    started = attrs.DateTimeAttr("started")
-    completed = attrs.DateTimeAttr("completed")
-    filename = attrs.TextAttr("filename", style="font-monospace")
+    source = attrs.RelatedObjectAttr("source", linkify=True, label=pgettext_lazy("ip history", "Source"))
+    status = attrs.ChoiceAttr("status", label=pgettext_lazy("ip history", "Status"))
+    import_mode = attrs.ChoiceAttr("import_mode", label=pgettext_lazy("ip history", "Mode"))
+    user = attrs.TextAttr("user", label=pgettext_lazy("ip history", "User"))
+    started = attrs.DateTimeAttr("started", label=pgettext_lazy("ip history", "Started"))
+    completed = attrs.DateTimeAttr("completed", label=pgettext_lazy("ip history", "Completed"))
+    filename = attrs.TextAttr("filename", style="font-monospace", label=pgettext_lazy("ip history", "Filename"))
     file_size = attrs.NumericAttr("file_size", label=_("Size (bytes)"))
     file_hash = attrs.TextAttr("file_hash", label=_("SHA-256"), style="font-monospace", copy_button=True)
 
 
 class ImportJobResultPanel(panels.ObjectAttributesPanel):
     total_records = attrs.NumericAttr("total_records", label=_("Records"))
-    created_records = attrs.NumericAttr("created_records", label=_("Created"))
+    created_records = attrs.NumericAttr("created_records", label=pgettext_lazy("import record count", "Created"))
     duplicate_records = attrs.NumericAttr("duplicate_records", label=_("Duplicates"))
     error_records = attrs.NumericAttr("error_records", label=_("Errors"))
 
 
 class HistoricalIPEventPanel(panels.ObjectAttributesPanel):
-    timestamp = attrs.DateTimeAttr("timestamp")
-    undated = attrs.BooleanAttr("undated", display_false=False)
+    timestamp = attrs.DateTimeAttr("timestamp", label=pgettext_lazy("ip history", "Timestamp"))
+    undated = attrs.BooleanAttr("undated", display_false=False, label=pgettext_lazy("ip history", "Undated"))
     ip_address = attrs.TextAttr("ip_address", label=_("IP address"), style="font-monospace", copy_button=True)
-    prefix_length = attrs.NumericAttr("prefix_length")
+    prefix_length = attrs.NumericAttr("prefix_length", label=pgettext_lazy("ip history", "Prefix length"))
     scope = attrs.TextAttr("scope", label=_("VRF"))
     vrf_rd = attrs.TextAttr("vrf_rd", label=_("RD"))
-    event_type = attrs.ChoiceAttr("event_type", label=_("Event"))
-    source = attrs.RelatedObjectAttr("source", linkify=True)
-    import_job = attrs.RelatedObjectAttr("import_job", linkify=True)
+    event_type = attrs.ChoiceAttr("event_type", label=pgettext_lazy("ip history", "Event"))
+    source = attrs.RelatedObjectAttr("source", linkify=True, label=pgettext_lazy("ip history", "Source"))
+    import_job = attrs.RelatedObjectAttr("import_job", linkify=True, label=pgettext_lazy("ip history", "Import job"))
     source_username = attrs.TextAttr("source_username", label=_("User"))
     source_record_id = attrs.TextAttr("source_record_id", label=_("Source record"))
     related_netbox_ip = attrs.RelatedObjectAttr("related_netbox_ip", linkify=True, label=_("NetBox IP"))
 
 
+class OwnerTypeAttr(attrs.TextAttr):
+    """The stored owner type, translated; the English labels equal the stored values."""
+
+    LABELS = {
+        "device": pgettext_lazy("ip history owner type", "device"),
+        "virtualmachine": pgettext_lazy("ip history owner type", "virtualmachine"),
+    }
+
+    def get_value(self, obj):
+        value = super().get_value(obj)
+        return self.LABELS.get(value, value)
+
+
 class HistoricalIPEventOwnerPanel(panels.ObjectAttributesPanel):
-    owner_name = attrs.TextAttr("owner_name", label=_("Owner"))
-    owner_type = attrs.TextAttr("owner_type", label=_("Owner type"))
-    hostname = attrs.TextAttr("hostname")
+    owner_name = attrs.TextAttr("owner_name", label=pgettext_lazy("ip history", "Owner"))
+    owner_type = OwnerTypeAttr("owner_type", label=_("Owner type"))
+    hostname = attrs.TextAttr("hostname", label=pgettext_lazy("ip history", "Hostname"))
     dns_name = attrs.TextAttr("dns_name", label=_("DNS name"))
     interface_name = attrs.TextAttr("interface_name", label=_("Interface"))
     mac_address = attrs.TextAttr("mac_address", label=_("MAC address"), style="font-monospace")
     device_name = attrs.TextAttr("device_name", label=_("Device"))
     virtual_machine_name = attrs.TextAttr("virtual_machine_name", label=_("Virtual machine"))
     tenant_name = attrs.TextAttr("tenant_name", label=_("Tenant"))
-    site = attrs.TextAttr("site")
-    status = attrs.TextAttr("status")
-    description = attrs.TextAttr("description")
+    site = attrs.TextAttr("site", label=pgettext_lazy("ip history", "Site"))
+    status = attrs.TextAttr("status", label=pgettext_lazy("ip history", "Status"))
+    description = attrs.TextAttr("description", label=pgettext_lazy("ip history", "Description"))
 
 
 class SourceRecordPanel(panels.JSONPanel):
@@ -395,7 +408,10 @@ class HistoricalIPEventView(generic.ObjectView):
     actions = (DeleteObject,)
     layout = layout.SimpleLayout(
         left_panels=[HistoricalIPEventPanel(), TagsPanel()],
-        right_panels=[HistoricalIPEventOwnerPanel(title=_("Assignment")), CustomFieldsPanel()],
+        right_panels=[
+            HistoricalIPEventOwnerPanel(title=pgettext_lazy("ip history", "Assignment")),
+            CustomFieldsPanel(),
+        ],
         bottom_panels=[SourceRecordPanel("raw_data", title=_("Source record"))],
     )
 
@@ -425,7 +441,7 @@ class HistoricalAssetPanel(panels.ObjectAttributesPanel):
     name = attrs.TextAttr("name", label=_("Last known name"))
     object_type = attrs.TextAttr("object_type_label", label=_("Type"))
     object_id = attrs.NumericAttr("object_id", label=_("Object ID"))
-    source = attrs.RelatedObjectAttr("source", linkify=True)
+    source = attrs.RelatedObjectAttr("source", linkify=True, label=pgettext_lazy("ip history", "Source"))
     status = attrs.TextAttr("status", label=_("Inventory status"))
     serial = attrs.TextAttr("serial", label=_("Serial number"), style="font-monospace")
     created_time = attrs.DateTimeAttr("created_time", label=_("Created at"))
@@ -487,7 +503,7 @@ class HistoricalAssetView(generic.ObjectView):
             TagsPanel(),
         ],
         right_panels=[
-            HistoricalAssetPlacementPanel(title=_("Placement")),
+            HistoricalAssetPlacementPanel(title=pgettext_lazy("ip history", "Placement")),
             panels.ContextTablePanel("asset_name_table", title=_("Name history")),
             panels.ContextTablePanel("asset_status_table", title=_("Inventory status history")),
             CustomFieldsPanel(),
@@ -569,13 +585,17 @@ def asset_address_table(request, asset):
 #
 
 _END_REASONS = {
-    "unassigned": _("Unassigned"), "deleted": _("Deleted"), "moved_away": _("Moved away"),
+    "unassigned": pgettext_lazy("ip history", "Unassigned"),
+    "deleted": pgettext_lazy("ip history", "Deleted"),
+    "moved_away": _("Moved away"),
     "reassigned": _("Reassigned"), "owner_changed": _("Owner changed"),
 }
 _CONFIDENCE = {"strong": _("Strong"), "weak": _("Weak"), "low": _("Low")}
 _CONFIDENCE_COLORS = {"strong": "success", "weak": "warning", "low": "secondary"}
 _OWNER_AT_STATUS = {
-    "owner": _("Owner"), "candidates": _("Several candidates"), "unassigned": _("Unassigned"),
+    "owner": pgettext_lazy("ip history", "Owner"),
+    "candidates": _("Several candidates"),
+    "unassigned": pgettext_lazy("ip history", "Unassigned"),
     "unknown": _("Unknown"),
 }
 _OWNER_AT_REASONS = {
@@ -585,7 +605,7 @@ _OWNER_AT_REASONS = {
 }
 _RECOVERY_TYPES = {"device": _("Device"), "virtual_machine": _("Virtual machine")}
 _RECOVERY_OWNERSHIP = {
-    "confirmed": _("Confirmed"), "observed": _("Observed"), "inferred": _("Inferred"),
+    "confirmed": pgettext_lazy("ip history", "Confirmed"), "observed": _("Observed"), "inferred": _("Inferred"),
     "ambiguous": _("Ambiguous"), "unknown": _("Unknown"),
 }
 _RECOVERY_OWNERSHIP_COLORS = {

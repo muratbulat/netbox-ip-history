@@ -21,6 +21,7 @@ from django.template.defaultfilters import truncatechars
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from netbox.tables import BaseTable
 
 __all__ = (
@@ -115,10 +116,10 @@ class TimelineTable(ContextTable):
 
     timestamp = tables.Column(verbose_name=_("Time"), attrs={"td": {"class": "text-nowrap"}})
     ip_address = tables.Column(verbose_name=_("IP address"), attrs={"td": {"class": "font-monospace text-nowrap"}})
-    event_type = tables.Column(verbose_name=_("Event"))
+    event_type = tables.Column(verbose_name=pgettext_lazy("ip history", "Event"))
     source = tables.Column(verbose_name=_("Source"))
     vrf = tables.Column(verbose_name=_("VRF"))
-    owner_name = tables.Column(verbose_name=_("Owner"))
+    owner_name = tables.Column(verbose_name=pgettext_lazy("ip history", "Owner"))
     interface_name = tables.Column(verbose_name=_("Interface"))
     dns_name = tables.Column(verbose_name=_("DNS name"))
     username = tables.Column(verbose_name=_("User"))
@@ -188,7 +189,7 @@ class TimelineTable(ContextTable):
 #
 
 class OwnerTable(ContextTable):
-    name = tables.Column(verbose_name=_("Owner"))
+    name = tables.Column(verbose_name=pgettext_lazy("ip history", "Owner"))
     type = tables.Column(verbose_name=_("Type"))
     original_name = tables.Column(verbose_name=_("Original name"))
     aliases = tables.Column(verbose_name=_("Aliases"))
@@ -216,7 +217,7 @@ class OwnerTable(ContextTable):
 
 
 class OwnershipPeriodTable(ContextTable):
-    owner_name = tables.Column(verbose_name=_("Owner"))
+    owner_name = tables.Column(verbose_name=pgettext_lazy("ip history", "Owner"))
     interface = tables.Column(verbose_name=_("Interface"))
     start = tables.Column(verbose_name=_("From"), attrs={"td": {"class": "text-nowrap"}})
     end = tables.Column(verbose_name=_("To"), empty_values=(), attrs={"td": {"class": "text-nowrap"}})
@@ -285,7 +286,7 @@ class RecoveryTable(ContextTable):
                            copy_button(f"lookup-name-{record['n']}"))
 
     def render_vrf(self, value):
-        return value or _("Global")
+        return value or pgettext_lazy("ip history", "Global")
 
     def render_period(self, record):
         if record.get("assigned_at"):
@@ -317,7 +318,7 @@ class RecoveryTable(ContextTable):
         if deleted:
             by = format_html(" · {}", deleted["by"]) if deleted.get("by") else ""
             return format_html('{}<div class="small text-secondary">{}{}</div>',
-                               state_badge(_("Deleted"), "red"), dt(deleted.get("time")), by)
+                               state_badge(pgettext_lazy("ip history", "Deleted"), "red"), dt(deleted.get("time")), by)
         if record.get("present"):
             return state_badge(_("Present"), "green")
         return state_badge(_("Unknown"), "secondary", _("Not visible in NetBox now and no deletion recorded."))
@@ -341,7 +342,7 @@ class RecoveryTable(ContextTable):
         buttons.append(format_html(
             '<a href="{}" class="btn btn-sm btn-ghost-primary" title="{}"><i class="mdi mdi-timeline-clock-outline" '
             'aria-hidden="true"></i><span class="visually-hidden">{}</span></a>',
-            record["timeline_url"], _("Timeline"), _("Timeline"),
+            record["timeline_url"], pgettext_lazy("ip history", "Timeline"), pgettext_lazy("ip history", "Timeline"),
         ))
         buttons.append(format_html(
             '<button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="collapse" '
@@ -360,12 +361,12 @@ class RecoveryTable(ContextTable):
 class SourceComparisonTable(ContextTable):
     source = tables.Column(verbose_name=_("Source"))
     hostname = tables.Column(verbose_name=_("Hostname"))
-    owner = tables.Column(verbose_name=_("Owner"))
+    owner = tables.Column(verbose_name=pgettext_lazy("ip history", "Owner"))
     dns_name = tables.Column(verbose_name=_("DNS name"))
     mac_address = tables.Column(verbose_name=_("MAC address"), attrs={"td": {"class": "font-monospace"}})
     vrf = tables.Column(verbose_name=_("VRF"))
     status = tables.Column(verbose_name=_("Status"))
-    event_type = tables.Column(verbose_name=_("Event"))
+    event_type = tables.Column(verbose_name=pgettext_lazy("ip history", "Event"))
     last_seen = tables.Column(verbose_name=_("Last seen"), attrs={"td": {"class": "text-nowrap"}})
 
     class Meta(ContextTable.Meta):
@@ -386,7 +387,7 @@ class SupportMatrixTable(ContextTable):
     source_type = tables.Column(verbose_name=_("Type"), attrs={"td": {"class": "font-monospace"}})
     support_level = tables.Column(verbose_name=_("Support"))
     formats = tables.Column(verbose_name=_("Formats"))
-    capabilities = tables.Column(verbose_name=_("Data"))
+    capabilities = tables.Column(verbose_name=pgettext_lazy("ip history", "Data"))
 
     class Meta(ContextTable.Meta):
         attrs = {"class": "table table-hover object-list", "id": "support-matrix"}
@@ -402,16 +403,28 @@ class SupportMatrixTable(ContextTable):
         return ", ".join(str(item).upper() for item in value)
 
     def render_capabilities(self, value):
-        return ", ".join(str(item) for item in value)
+        return ", ".join(str(CAPABILITY_LABELS.get(str(item), item)) for item in value)
+
+
+# The English labels equal the capability keys, so the English page is unchanged.
+CAPABILITY_LABELS = {
+    "addresses": pgettext_lazy("ip history capability", "addresses"),
+    "prefixes": pgettext_lazy("ip history capability", "prefixes"),
+    "vrfs": pgettext_lazy("ip history capability", "vrfs"),
+    "dns": pgettext_lazy("ip history capability", "dns"),
+    "devices": pgettext_lazy("ip history capability", "devices"),
+    "interfaces": pgettext_lazy("ip history capability", "interfaces"),
+    "history": pgettext_lazy("ip history capability", "history"),
+}
 
 
 class ImportPreviewTable(ContextTable):
     timestamp = tables.Column(verbose_name=_("Time"), attrs={"td": {"class": "text-nowrap"}})
     ip_address = tables.Column(verbose_name=_("IP address"), attrs={"td": {"class": "font-monospace"}})
     vrf_name = tables.Column(verbose_name=_("VRF"), empty_values=())
-    event_type = tables.Column(verbose_name=_("Event"))
+    event_type = tables.Column(verbose_name=pgettext_lazy("ip history", "Event"))
     hostname = tables.Column(verbose_name=_("Hostname"))
-    owner_name = tables.Column(verbose_name=_("Owner"))
+    owner_name = tables.Column(verbose_name=pgettext_lazy("ip history", "Owner"))
     source_username = tables.Column(verbose_name=_("User"))
 
     class Meta(ContextTable.Meta):
@@ -426,7 +439,7 @@ class ImportPreviewTable(ContextTable):
         return value
 
     def render_vrf_name(self, value):
-        return value or _("Global")
+        return value or pgettext_lazy("ip history", "Global")
 
 
 #
@@ -449,7 +462,7 @@ NAME_EVIDENCE = {
 
 
 class AssetNameTable(ContextTable):
-    name = tables.Column(verbose_name=_("Name"))
+    name = tables.Column(verbose_name=pgettext_lazy("ip history", "Name"))
     first_seen = tables.Column(verbose_name=_("First seen"), attrs={"td": {"class": "text-nowrap"}})
     last_seen = tables.Column(verbose_name=_("Last seen"), attrs={"td": {"class": "text-nowrap"}})
     evidence = tables.Column(verbose_name=_("Evidence"))
@@ -472,7 +485,7 @@ class AssetNameTable(ContextTable):
 class AssetStatusTable(ContextTable):
     status = tables.Column(verbose_name=_("Status"))
     since = tables.Column(verbose_name=_("Since"), attrs={"td": {"class": "text-nowrap"}})
-    change_id = tables.Column(verbose_name=_("Change"))
+    change_id = tables.Column(verbose_name=pgettext_lazy("ip history", "Change"))
 
     class Meta(ContextTable.Meta):
         attrs = {"class": "table table-hover object-list", "id": "asset-statuses"}

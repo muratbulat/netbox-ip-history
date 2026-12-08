@@ -1,5 +1,6 @@
 from django import forms
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from netbox.forms import NetBoxModelBulkEditForm, NetBoxModelFilterSetForm, NetBoxModelForm
 from netbox.plugins import get_plugin_config
 from utilities.forms import BOOLEAN_WITH_BLANK_CHOICES, add_blank_choice
@@ -94,7 +95,7 @@ class ImportJobFilterForm(NetBoxModelFilterSetForm):
     model = ImportJob
     fieldsets = (
         FieldSet("q", "filter_id", "tag"),
-        FieldSet("source_id", "status", name=_("Job")),
+        FieldSet("source_id", "status", name=pgettext_lazy("ip history", "Job")),
     )
     source_id = DynamicModelMultipleChoiceField(
         queryset=ImportSource.objects.all(), required=False, label=_("Source")
@@ -111,13 +112,19 @@ class HistoricalIPEventFilterForm(NetBoxModelFilterSetForm):
     model = HistoricalIPEvent
     fieldsets = (
         FieldSet("q", "filter_id", "tag"),
-        FieldSet("ip_address", "vrf", "event_type", "source_id", "import_job_id", name=_("Event")),
+        FieldSet(
+            "ip_address", "vrf", "event_type", "source_id", "import_job_id",
+            name=pgettext_lazy("filter fieldset", "Event"),
+        ),
         FieldSet("timestamp_after", "timestamp_before", name=_("Time")),
-        FieldSet("owner_name", "dns_name", "mac_address", "source_username", name=_("Attributes")),
+        FieldSet(
+            "owner_name", "dns_name", "mac_address", "source_username",
+            name=pgettext_lazy("ip history", "Attributes"),
+        ),
     )
     q = forms.CharField(
         required=False,
-        label=_("Search"),
+        label=pgettext_lazy("field label", "Search"),
         validators=[parse_search],
         help_text=_(
             'Words must all match; use "quoted phrases", -word to exclude, an address, prefix or CIDR, '
@@ -126,16 +133,22 @@ class HistoricalIPEventFilterForm(NetBoxModelFilterSetForm):
     )
     ip_address = forms.CharField(required=False, label=_("IP address"))
     vrf = forms.CharField(required=False, label=_("VRF"), help_text=_("Name, RD, or 'Global'"))
-    event_type = forms.MultipleChoiceField(choices=EventTypeChoices, required=False, label=_("Event type"))
+    event_type = forms.MultipleChoiceField(
+        choices=EventTypeChoices, required=False, label=pgettext_lazy("ip history", "Event type")
+    )
     source_id = DynamicModelMultipleChoiceField(
         queryset=ImportSource.objects.all(), required=False, label=_("Source")
     )
     import_job_id = DynamicModelMultipleChoiceField(
         queryset=ImportJob.objects.all(), required=False, label=_("Import job")
     )
-    timestamp_after = forms.DateTimeField(required=False, widget=DateTimePicker(), label=_("After"))
-    timestamp_before = forms.DateTimeField(required=False, widget=DateTimePicker(), label=_("Before"))
-    owner_name = forms.CharField(required=False, label=_("Owner"))
+    timestamp_after = forms.DateTimeField(
+        required=False, widget=DateTimePicker(), label=pgettext_lazy("ip history", "After")
+    )
+    timestamp_before = forms.DateTimeField(
+        required=False, widget=DateTimePicker(), label=pgettext_lazy("ip history", "Before")
+    )
+    owner_name = forms.CharField(required=False, label=pgettext_lazy("ip history", "Owner"))
     dns_name = forms.CharField(required=False, label=_("DNS name"))
     mac_address = forms.CharField(required=False, label=_("MAC address"))
     source_username = forms.CharField(required=False, label=_("User"))
@@ -151,14 +164,16 @@ class HistoricalAssetFilterForm(NetBoxModelFilterSetForm):
     fieldsets = (
         FieldSet("q", "filter_id", "tag"),
         FieldSet("name", "object_type", "deleted", "source_id", name=_("Asset")),
-        FieldSet("cluster_name", "site_name", "status", "serial", name=_("Attributes")),
+        FieldSet("cluster_name", "site_name", "status", "serial", name=pgettext_lazy("ip history", "Attributes")),
     )
-    name = forms.CharField(required=False, label=_("Name"))
+    name = forms.CharField(required=False, label=pgettext_lazy("ip history", "Name"))
     object_type = forms.MultipleChoiceField(
         choices=ASSET_TYPE_CHOICES, required=False, label=_("Object type"),
     )
     deleted = forms.NullBooleanField(
-        required=False, widget=forms.Select(choices=BOOLEAN_WITH_BLANK_CHOICES), label=_("Deleted")
+        required=False,
+        widget=forms.Select(choices=BOOLEAN_WITH_BLANK_CHOICES),
+        label=pgettext_lazy("asset filter", "Deleted"),
     )
     source_id = DynamicModelMultipleChoiceField(
         queryset=ImportSource.objects.all(), required=False, label=_("Source")
@@ -197,7 +212,7 @@ def _clean_ip(value: str) -> str:
     try:
         return normalize_ip(value)[0]
     except RecordError as exc:
-        raise forms.ValidationError(_("Enter a valid IPv4 or IPv6 address.")) from exc
+        raise forms.ValidationError(pgettext_lazy("ip history", "Enter a valid IPv4 or IPv6 address.")) from exc
 
 
 MAX_VRF_ID = 2**31 - 1
@@ -230,7 +245,7 @@ class TimelineSearchForm(BootstrapFormMixin, forms.Form):
     vrf = forms.CharField(required=False, label=_("VRF"), help_text=_("Name, RD, or 'Global'"))
     source = forms.CharField(required=False, label=_("Source"))
     event_type = forms.ChoiceField(
-        choices=add_blank_choice(EventTypeChoices), required=False, label=_("Event type")
+        choices=add_blank_choice(EventTypeChoices), required=False, label=pgettext_lazy("ip history", "Event type")
     )
     date_from = forms.DateField(required=False, label=_("From"), widget=forms.DateInput(attrs={"type": "date"}))
     date_to = forms.DateField(required=False, label=_("To"), widget=forms.DateInput(attrs={"type": "date"}))
@@ -309,7 +324,7 @@ class ImportForm(BootstrapFormMixin, forms.Form):
         initial=",",
         required=False,
         strip=False,
-        label=_("CSV delimiter"),
+        label=pgettext_lazy("ip history", "CSV delimiter"),
         help_text=_('One character; "tab" (or \\t) for tab-separated files.'),
     )
     dry_run = forms.BooleanField(
@@ -325,7 +340,7 @@ class ImportForm(BootstrapFormMixin, forms.Form):
     )
 
     fieldsets = (
-        FieldSet("source", "file", "format", "delimiter", name=_("Input")),
+        FieldSet("source", "file", "format", "delimiter", name=pgettext_lazy("ip history", "Input")),
         FieldSet("dry_run", "background", name=_("Options")),
     )
 

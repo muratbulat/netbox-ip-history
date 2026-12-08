@@ -20,11 +20,12 @@ Context: lookup, lookup_rows, lookup_vrfs, lookup_ambiguous, recovery_vrf_id, re
             <i class="mdi mdi-close" aria-hidden="true"></i> {% trans "All VRFs" %}
           </a>
         {% endif %}
+        {% trans "Global" context "ip history" as global_vrf %}
         {% for context in lookup_vrfs %}
           {% if context.vrf_id is not None and context.vrf_id|stringformat:"s" != recovery_vrf_id|stringformat:"s" %}
-            <a href="{% querystring vrf_id=context.vrf_id %}" class="badge rounded-pill bg-transparent text-body border border-secondary text-decoration-none me-1" title="{{ context.rd }}">{{ context.vrf|default:_("Global") }} ({{ context.candidates }})</a>
+            <a href="{% querystring vrf_id=context.vrf_id %}" class="badge rounded-pill bg-transparent text-body border border-secondary text-decoration-none me-1" title="{{ context.rd }}">{{ context.vrf|default:global_vrf }} ({{ context.candidates }})</a>
           {% else %}
-            <span class="badge rounded-pill bg-transparent text-body border border-2 {% if context.vrf_id is None %}border-secondary{% else %}border-primary{% endif %} me-1" title="{{ context.rd }}">{{ context.vrf|default:_("Global") }} ({{ context.candidates }})</span>
+            <span class="badge rounded-pill bg-transparent text-body border border-2 {% if context.vrf_id is None %}border-secondary{% else %}border-primary{% endif %} me-1" title="{{ context.rd }}">{{ context.vrf|default:global_vrf }} ({{ context.candidates }})</span>
           {% endif %}
         {% endfor %}
       </div>
@@ -112,8 +113,8 @@ Context: lookup, lookup_rows, lookup_vrfs, lookup_ambiguous, recovery_vrf_id, re
                   </div>
                   <div class="col-12 col-lg-4">
                     <table class="table table-hover attr-table mb-0">
-                      <caption class="visually-hidden">{% trans "Placement" %}</caption>
-                      <tr><th scope="col" colspan="2">{% trans "Placement" %}</th></tr>
+                      <caption class="visually-hidden">{% trans "Placement" context "ip history" %}</caption>
+                      <tr><th scope="col" colspan="2">{% trans "Placement" context "ip history" %}</th></tr>
                       <tr><th scope="row">{% trans "Interfaces" %}</th><td>{{ row.interfaces|join:", "|placeholder }}</td></tr>
                       <tr><th scope="row">{% trans "Site" %}</th><td>{{ row.site|placeholder }}</td></tr>
                       <tr><th scope="row">{% trans "Tenant" %}</th><td>{{ row.tenant|placeholder }}</td></tr>
@@ -127,7 +128,7 @@ Context: lookup, lookup_rows, lookup_vrfs, lookup_ambiguous, recovery_vrf_id, re
                     <table class="table table-hover mb-0">
                       <caption class="visually-hidden">{% trans "Ownership periods" %}</caption>
                       <thead><tr>
-                        <th scope="col">{% trans "Owner" %}</th><th scope="col">{% trans "From" %}</th><th scope="col">{% trans "To" %}</th>
+                        <th scope="col">{% trans "Owner" context "ip history" %}</th><th scope="col">{% trans "From" %}</th><th scope="col">{% trans "To" %}</th>
                         <th scope="col">{% trans "End reason" %}</th><th scope="col">{% trans "Confidence" %}</th>
                       </tr></thead>
                       <tbody>

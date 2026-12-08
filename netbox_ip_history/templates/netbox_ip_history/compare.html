@@ -11,7 +11,7 @@ side in a tables_context.SourceComparisonTable. Context: form, ip, vrf_id, in_ne
 {% block control-buttons %}
   {% if ip %}
     <a href="{% url 'plugins:netbox_ip_history:timeline' %}?ip={{ ip|urlencode }}{% if vrf_id %}&amp;vrf_id={{ vrf_id|urlencode }}{% endif %}" class="btn btn-outline-secondary">
-      <i class="mdi mdi-timeline-clock-outline" aria-hidden="true"></i> {% trans "Timeline" %}
+      <i class="mdi mdi-timeline-clock-outline" aria-hidden="true"></i> {% trans "Timeline" context "ip history" %}
     </a>
   {% endif %}
 {% endblock %}

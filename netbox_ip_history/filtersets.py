@@ -3,6 +3,7 @@ from django import forms
 from django.db.models import Q
 from django.db.models.expressions import RawSQL
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import pgettext_lazy
 from django_filters.constants import EMPTY_VALUES
 from ipam.models import VRF
 from netbox.filtersets import NetBoxModelFilterSet
@@ -92,7 +93,7 @@ class SearchQueryFilter(django_filters.CharFilter):
 
 @register_filterset
 class HistoricalIPEventFilterSet(NetBoxModelFilterSet):
-    q = SearchQueryFilter(method="search", label=_("Search"))
+    q = SearchQueryFilter(method="search", label=pgettext_lazy("field label", "Search"))
     ip_address = django_filters.CharFilter(method="filter_ip_address", label=_("IP address"))
     source_id = django_filters.ModelMultipleChoiceFilter(queryset=ImportSource.objects.all(), label=_("Source (ID)"))
     source = django_filters.ModelMultipleChoiceFilter(
@@ -174,7 +175,7 @@ ASSET_TYPE_CHOICES = (
 class HistoricalAssetFilterSet(NetBoxModelFilterSet):
     source_id = django_filters.ModelMultipleChoiceFilter(queryset=ImportSource.objects.all(), label=_("Source (ID)"))
     object_type = django_filters.MultipleChoiceFilter(choices=ASSET_TYPE_CHOICES, label=_("Object type"))
-    deleted = django_filters.BooleanFilter(method="filter_deleted", label=_("Deleted"))
+    deleted = django_filters.BooleanFilter(method="filter_deleted", label=pgettext_lazy("asset filter", "Deleted"))
 
     class Meta:
         model = HistoricalAsset
