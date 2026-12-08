@@ -62,3 +62,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+      # The same pinned gitleaks the release uses: prove the institutional rules still fire, and scan
+      # the whole history (the action above scans only the commits of a push or pull request).
+      - name: Install gitleaks (pinned, checksum-verified)
+        run: sh tools/install_gitleaks.sh "$RUNNER_TEMP/bin"
+      - name: Leak rules self-test
+        run: python3 tools/check_leak_rules.py --gitleaks "$RUNNER_TEMP/bin/gitleaks" selftest
+      - name: Scan the full git history for secrets and institutional data
+        run: '"$RUNNER_TEMP/bin/gitleaks" git . --config .gitleaks.toml --redact --no-banner --exit-code 1'
