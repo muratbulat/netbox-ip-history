@@ -30,3 +30,70 @@ paths = [
   '''(?i)^tests/''',
   '''(?i)\.example\.''',
 ]
+
+# ---------------------------------------------------------------------------
+# Institutional data. This project is developed against copies of a real
+# NetBox; none of that data may reach the repository or a release. These
+# rules flag institutional names, domains, mail addresses and internal IP
+# addresses. They name no real network ranges: every private IPv4 address is
+# flagged unless it is one of the few synthetic values the tests use, and
+# documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24,
+# 2001:db8::/32) are never private, so fixtures should keep using those.
+# tools/check_leak_rules.py proves each rule still fires (CI and releases).
+# The rules apply to tests/ too: fixtures are where copied data would land.
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "institutional-identifier"
+description = "Institution identifier or ministry name (csb, cbsdc*, Bakanlik)"
+regex = '''(?i)\b(?:csb|cbsdc[a-z0-9_-]*|bakanl[ıi][gğk][ıi]?)\b'''
+keywords = ["csb", "cbsdc", "bakanl"]
+tags = ["institutional"]
+
+[rules.allowlist]
+description = "This file defines the pattern"
+paths = ['''(^|/)\.gitleaks\.toml$''']
+
+[[rules]]
+id = "institutional-domain"
+description = "Public-sector (.gov.tr, .bel.tr) or internal (.local, .lan, .corp, .intra) domain name"
+regex = '''(?i)\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:gov\.tr|bel\.tr|local|lan|corp|intra)\b'''
+keywords = [".gov.tr", ".bel.tr", ".local", ".lan", ".corp", ".intra"]
+tags = ["institutional"]
+
+[rules.allowlist]
+description = "This file; Python's threading.local is not a host name"
+regexTarget = "match"
+regexes = ['''(?i)^threading\.local$''']
+paths = ['''(^|/)\.gitleaks\.toml$''']
+
+[[rules]]
+id = "institutional-email"
+description = "Mail address outside the synthetic, documentation and maintainer domains"
+regex = '''(?i)\b[a-z0-9][a-z0-9._%+-]*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}\b'''
+keywords = ["@"]
+tags = ["institutional", "email"]
+
+[rules.allowlist]
+description = "Reserved example domains, GitHub noreply, the published maintainer address"
+regexTarget = "match"
+regexes = [
+  '''(?i)@(?:[a-z0-9-]+\.)*(?:example\.(?:com|net|org)|example|invalid|test|localhost)$''',
+  '''(?i)@(?:users\.)?noreply\.github\.com$''',
+  '''(?i)^noreply@anthropic\.com$''',
+  '''(?i)^muratbulat@live\.com$''',
+]
+paths = ['''(^|/)\.gitleaks\.toml$''']
+
+[[rules]]
+id = "institutional-private-ip"
+description = "Private IPv4 address (RFC 1918) other than the synthetic values used by the tests"
+regex = '''(?:^|[^0-9.])((?:10\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])|172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9]))(?:[^0-9.]|\.[^0-9]|$)'''
+secretGroup = 1
+keywords = ["10.", "172.", "192.168."]
+tags = ["institutional", "ip"]
+
+[rules.allowlist]
+description = "Synthetic addresses of the free-text search and filter tests"
+regexTarget = "secret"
+regexes = ['''^(?:10\.0\.0\.[01]|10\.1\.2\.[39]|192\.168\.0\.0|192\.168\.10\.(?:0|5|9|25)|192\.168\.11\.7)$''']

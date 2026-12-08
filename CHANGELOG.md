@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+- Custom gitleaks rules flag institutional identifiers, public-sector and internal domain names, mail addresses
+  outside the reserved example domains, and private IPv4 addresses other than the few synthetic values the tests
+  use. They apply to `tests/` too. `tools/check_leak_rules.py selftest` proves each rule still fires and that
+  synthetic data is not flagged.
+- The PyPI release workflow now installs a pinned, checksum-verified gitleaks, runs that self-test, scans the full
+  git history and the built wheel and sdist, and refuses to publish on any finding. The security workflow runs
+  the same checks on every push and pull request.
+
 ## [1.3.1] - 2026-12-07
 
 ### Fixed
