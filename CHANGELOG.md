@@ -4,6 +4,39 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-09
+
+Turkish localization review. No migrations, and no changes to models, stored records, search semantics, the REST
+API, permissions or settings. The English interface is unchanged. Upgrading from 1.3.1 needs only the package
+update and a restart.
+
+### Changed
+- Every entry of the Turkish catalog (492 in total) was reviewed against its UI context: 187 existing translations
+  were corrected, and an independent second review was resolved in full. Turkish now follows NetBox's own
+  terminology and the new glossary, [docs/localization/tr-glossary.md](docs/localization/tr-glossary.md): for
+  example *IP Geçmişi* (Timeline), *Değişiklik Kayıtları* (Events), *Cihazlar ve VM'ler* (Assets),
+  *IP kullanım dönemi* (Ownership period) and *Geçmiş IP/cihaz sorgulama* (Recovery lookup).
+- Translations never claim more certainty than the history supports: *at or before* is *en geç*, and confirmed,
+  observed, inferred, ambiguous and uncertain evidence each have their own label.
+
+### Fixed
+- 42 Turkish labels were shown with the translation of NetBox core or of another installed plugin, because Django
+  prefers the catalogs of apps listed earlier (for example *Assignment* shown as *Ödev*, *Jobs* as *Meslekler*,
+  *Owner* as *Sahibi*). These strings now carry a message context (`pgettext`), so the plugin's own translation is
+  used. Detail-panel labels that NetBox derived from field names are now explicit.
+- Strings that could not be translated: the *NetBox (native)* and *NetBox changelog export* source types, the
+  capability names on *Supported Formats* and the owner type on the event page (14 strings in total).
+- The VRF label *Global* stays *Global* in Turkish, matching the literal accepted by the VRF filter and by
+  `vrf:global`.
+
+### Tests
+- Every Turkish entry is checked for its placeholders and HTML, for fuzzy or missing translations, and for being
+  overridden by NetBox core. The evidence labels are checked to stay distinct.
+- The NetBox compatibility matrix now tests v4.7.7 and v4.7.6, and the upgrade from the released v1.3.1.
+
+Known limitations of NetBox core's own Turkish translation, which this plugin cannot change, are listed in
+[docs/localization/netbox-core-limitations.md](docs/localization/netbox-core-limitations.md).
+
 ## [1.3.1] - 2026-12-07
 
 ### Fixed

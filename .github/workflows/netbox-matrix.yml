@@ -25,8 +25,8 @@ jobs:
         include:
           # The two latest stable NetBox releases (declared range: 4.7.0-4.7.99). Update both
           # together with docs/compatibility.md when a new stable tag appears.
-          - { netbox: v4.7.6, python: "3.14" }
-          - { netbox: v4.7.5, python: "3.12" }
+          - { netbox: v4.7.7, python: "3.14" }
+          - { netbox: v4.7.6, python: "3.12" }
     env:
       PGPASSWORD: netbox
     services:
@@ -80,8 +80,8 @@ jobs:
       - name: Upgrade paths (migrate with each released baseline, then with the new wheel)
         working-directory: /tmp/netbox/netbox
         run: |
-          # v1.1.1 (migrations 0013-0015 run on upgrade) and the current release v1.2.0, each on its own database.
-          for baseline in v1.1.1 v1.2.0; do
+          # v1.1.1 (migrations 0013-0015 run on upgrade), v1.2.0 and the current release v1.3.1, each on its own database.
+          for baseline in v1.1.1 v1.2.0 v1.3.1; do
             export NB_DB="netbox_upgrade_${baseline//./_}"
             psql -h 127.0.0.1 -U netbox -d netbox -c "CREATE DATABASE $NB_DB"
             python -m pip install --force-reinstall --no-deps "git+https://github.com/${{ github.repository }}@$baseline"

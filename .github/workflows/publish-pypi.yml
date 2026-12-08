@@ -53,7 +53,7 @@ jobs:
       - run: python tools/verify_release.py package dist/*.whl dist/*.tar.gz
       - name: Test the built wheel inside NetBox
         run: |
-          git clone --depth 1 --branch v4.7.6 https://github.com/netbox-community/netbox.git /tmp/netbox
+          git clone --depth 1 --branch v4.7.7 https://github.com/netbox-community/netbox.git /tmp/netbox
           python -m pip install -r /tmp/netbox/requirements.txt
           python -m pip install dist/*.whl
           cat > /tmp/netbox/netbox/netbox/configuration.py <<'EOF'

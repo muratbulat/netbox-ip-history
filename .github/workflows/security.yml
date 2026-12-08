@@ -33,7 +33,7 @@ jobs:
       - name: Audit NetBox's pinned requirements (tested tag)
         continue-on-error: true
         run: |
-          curl -fsSL https://raw.githubusercontent.com/netbox-community/netbox/v4.7.6/requirements.txt -o "$RUNNER_TEMP/netbox-requirements.txt"
+          curl -fsSL https://raw.githubusercontent.com/netbox-community/netbox/v4.7.7/requirements.txt -o "$RUNNER_TEMP/netbox-requirements.txt"
           python -m pip_audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/netbox-requirements.txt" || {
             echo "::warning title=NetBox pinned requirements audit::pip-audit reported findings or could not complete for NetBox v4.7.6; see the step log."
             exit 1

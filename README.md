@@ -40,7 +40,8 @@ before NetBox into one timeline.
   across native and imported history, independent of NetBox's global search.
 - **Native NetBox interface**: NetBox tables, panels, layouts, tabs, filter badges and quick search, light and
   dark mode, English and Turkish ([UI architecture](docs/ui-architecture.md)).
-- **REST API, CSV and JSON export**, **English and Turkish** user interface.
+- **REST API, CSV and JSON export**, **English and Turkish** user interface
+  ([Turkish glossary](docs/localization/tr-glossary.md)).
 
 ## Use cases
 
@@ -75,14 +76,14 @@ created by [`tools/demo/demo_data.py`](tools/demo/demo_data.py).
 
 ## Installation
 
-The current release is **1.3.1** ([release notes](CHANGELOG.md)). Upgrading from 1.2.0 or 1.3.0 needs no migration;
+The current release is **1.3.2** ([release notes](CHANGELOG.md)). Upgrading from 1.2.0, 1.3.0 or 1.3.1 needs no migration;
 upgrading from 1.1.1 runs new migrations: read the [upgrade notes](docs/installation.md#upgrading) first.
 
 ```shell
 source /opt/netbox/venv/bin/activate
-pip install netbox-ip-history==1.3.1
+pip install netbox-ip-history==1.3.2
 # or from GitHub:
-pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.3.1"
+pip install "git+https://github.com/muratbulat/netbox-ip-history.git@v1.3.2"
 ```
 
 Enable it in `configuration.py`, then migrate and restart:
@@ -118,7 +119,7 @@ The same data is available from the REST API, for example
 | | |
 |---|---|
 | Declared NetBox range | 4.7.0 – 4.7.99 (`min_version` / `max_version`) |
-| Tested in CI | NetBox v4.7.6 (Python 3.14) and v4.7.5 (Python 3.12), PostgreSQL 17, Redis 7 |
+| Tested in CI | NetBox v4.7.7 (Python 3.14) and v4.7.6 (Python 3.12), PostgreSQL 17, Redis 7 |
 | Python | 3.12 or later, as required by NetBox 4.7 |
 
 Other 4.7.x releases are inside the declared range but not tested in CI. See
