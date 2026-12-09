@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: netbox-ip-history\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 23:26+0000\n"
+"POT-Creation-Date: 2026-12-09 00:30+0000\n"
 "PO-Revision-Date: 2026-12-09 03:00+0300\n"
 "Last-Translator: muratbulat\n"
 "Language-Team: Turkish\n"
@@ -1130,6 +1130,7 @@ msgid "NetBox IP"
 msgstr "NetBox IP"
 
 #: tables.py:141 views.py:443
+msgctxt "ip history"
 msgid "Object ID"
 msgstr "Nesne kimliği"
 

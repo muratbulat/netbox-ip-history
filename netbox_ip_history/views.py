@@ -440,7 +440,7 @@ class HistoricalIPEventBulkDeleteView(generic.BulkDeleteView):
 class HistoricalAssetPanel(panels.ObjectAttributesPanel):
     name = attrs.TextAttr("name", label=_("Last known name"))
     object_type = attrs.TextAttr("object_type_label", label=_("Type"))
-    object_id = attrs.NumericAttr("object_id", label=_("Object ID"))
+    object_id = attrs.NumericAttr("object_id", label=pgettext_lazy("ip history", "Object ID"))
     source = attrs.RelatedObjectAttr("source", linkify=True, label=pgettext_lazy("ip history", "Source"))
     status = attrs.TextAttr("status", label=_("Inventory status"))
     serial = attrs.TextAttr("serial", label=_("Serial number"), style="font-monospace")

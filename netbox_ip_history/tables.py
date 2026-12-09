@@ -138,7 +138,7 @@ class HistoricalAssetTable(_RedactingTable):
 
     name = tables.Column(verbose_name=pgettext_lazy("ip history", "Name"), linkify=True)
     object_type = tables.Column(verbose_name=_("Type"))
-    object_id = tables.Column(verbose_name=_("Object ID"))
+    object_id = tables.Column(verbose_name=pgettext_lazy("ip history", "Object ID"))
     source = tables.Column(verbose_name=_("Source"), linkify=True)
     cluster_name = tables.Column(verbose_name=_("Cluster"))
     site_name = tables.Column(verbose_name=_("Site"))
