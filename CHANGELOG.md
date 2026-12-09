@@ -20,9 +20,9 @@ update and a restart.
   observed, inferred, ambiguous and uncertain evidence each have their own label.
 
 ### Fixed
-- 42 Turkish labels were shown with the translation of NetBox core or of another installed plugin, because Django
+- 43 Turkish labels were shown with the translation of NetBox core or of another installed plugin, because Django
   prefers the catalogs of apps listed earlier (for example *Assignment* shown as *Ödev*, *Jobs* as *Meslekler*,
-  *Owner* as *Sahibi*). These strings now carry a message context (`pgettext`), so the plugin's own translation is
+  *Owner* as *Sahibi*; NetBox 4.7.7 adds *Object ID*). These strings now carry a message context (`pgettext`), so the plugin's own translation is
   used. Detail-panel labels that NetBox derived from field names are now explicit.
 - Strings that could not be translated: the *NetBox (native)* and *NetBox changelog export* source types, the
   capability names on *Supported Formats* and the owner type on the event page (14 strings in total).
