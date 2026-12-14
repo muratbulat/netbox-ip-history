@@ -2,7 +2,7 @@ name: NetBox compatibility
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
   # Called by publish-pypi.yml so a release cannot be published unless this matrix passed.
